@@ -54,16 +54,25 @@
     font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-text-size-adjust: 100%;
   }
-  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  /* La page occupe tout l'écran, quel que soit l'appareil :
+     1 colonne sur téléphone / petite fenêtre, grille 2×2 sur ordinateur et tablette en paysage.
+     Sur ordinateur, la hauteur des graphiques suit la hauteur de la fenêtre. */
+  main { max-width: 3200px; margin: 0 auto; padding: 20px clamp(16px, 2.5vw, 40px) 32px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+    gap: 4px 24px; margin: 0 0 16px; }
+  header .controls { margin: 0; }
+  #charts { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+  @media (min-width: 960px) { #charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+  #charts > .status { grid-column: 1 / -1; }
   h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
-  .sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 18px; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin: 0; }
   .controls { display: flex; gap: 0; margin: 0 0 16px; background: var(--surface-1);
     border: 1px solid var(--border); border-radius: 10px; padding: 3px; width: max-content; }
   .controls button { appearance: none; border: 0; background: transparent; color: var(--text-secondary);
     font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
   .controls button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; }
   .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px;
-    padding: 14px 14px 10px; margin: 0 0 14px; }
+    padding: 14px 14px 10px; margin: 0; min-width: 0; }
   .panel h2 { font-size: 16px; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
   .panel h2 .best { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 6px; font-size: 13px; }
@@ -93,13 +102,17 @@
 </head>
 <body>
 <main>
-  <h1>⛽️ Évolution des prix</h1>
-  <p class="sub">🇱🇺 Luxembourg et 🇧🇪 Belgique : prix maximum officiels · 🇫🇷 France : prix typique hors autoroute</p>
-  <div class="controls" role="group" aria-label="Période affichée">
-    <button type="button" data-days="31">1 mois</button>
-    <button type="button" data-days="92">3 mois</button>
-    <button type="button" data-days="365">1 an</button>
-  </div>
+  <header>
+    <div>
+      <h1>⛽️ Évolution des prix</h1>
+      <p class="sub">🇱🇺 Luxembourg et 🇧🇪 Belgique : prix maximum officiels · 🇫🇷 France : prix typique hors autoroute</p>
+    </div>
+    <div class="controls" role="group" aria-label="Période affichée">
+      <button type="button" data-days="31">1 mois</button>
+      <button type="button" data-days="92">3 mois</button>
+      <button type="button" data-days="365">1 an</button>
+    </div>
+  </header>
   <div id="charts"><p class="status">Chargement des prix…</p></div>
   <p class="note" id="note"></p>
 </main>
@@ -253,7 +266,8 @@
 
     // Dessin à la taille réelle de l'écran : textes lisibles sur téléphone comme sur ordinateur.
     var W = Math.max(280, Math.round(wrap.clientWidth || 700));
-    var H = Math.round(Math.max(190, Math.min(260, W * 0.42))), L = 40, R = 10, T = 10, B = 26;
+    var H = CHART_H || Math.round(Math.max(190, Math.min(W > 600 ? 340 : 260, W * 0.42)));
+    var L = 40, R = 10, T = 10, B = 26;
     var vals = [];
     lines.forEach(function (l) { l.pts.forEach(function (p) { vals.push(p.v); }); });
     var vmin = Math.min.apply(null, vals), vmax = Math.max.apply(null, vals);
@@ -345,14 +359,41 @@
     return panel;
   }
 
-  var SERIES = null, CURRENT_DAYS = null, LAST_DAY = 0, TODAY = 0;
-  var resizeTimer = null, lastWidth = window.innerWidth;
+  var SERIES = null, CURRENT_DAYS = null, LAST_DAY = 0, TODAY = 0, CHART_H = 0;
+  var resizeTimer = null, lastWidth = window.innerWidth, lastHeight = window.innerHeight;
+  function columns() {
+    return getComputedStyle(document.getElementById("charts")).gridTemplateColumns.split(" ").length;
+  }
   window.addEventListener("resize", function () {
-    if (!SERIES || window.innerWidth === lastWidth) return;
-    lastWidth = window.innerWidth;
+    if (!SERIES) return;
+    // Sur téléphone (1 colonne), la barre d'adresse qui apparaît/disparaît change la hauteur :
+    // on ne redessine que si la largeur change. Sur ordinateur, la hauteur compte aussi.
+    var heightMatters = columns() > 1 && window.innerHeight !== lastHeight;
+    if (window.innerWidth === lastWidth && !heightMatters) return;
+    lastWidth = window.innerWidth; lastHeight = window.innerHeight;
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { render(CURRENT_DAYS); }, 150);
   });
+  // Plusieurs colonnes : hauteur des graphiques calculée pour que la grille remplisse la fenêtre
+  // (2×2 visible d'un coup sur un Mac), sans descendre sous 180 px ni devenir trop étirée.
+  function fitHeight(box) {
+    var cols = columns();
+    if (cols < 2) return 0;
+    var panels = box.querySelectorAll(".panel"), chrome = 0, minW = Infinity;
+    panels.forEach(function (p) {
+      var svg = p.querySelector("svg");
+      if (!svg) return;
+      chrome = Math.max(chrome, p.offsetHeight - svg.getBoundingClientRect().height);
+      minW = Math.min(minW, svg.getBoundingClientRect().width);
+    });
+    if (!chrome || minW === Infinity) return 0;
+    var rows = Math.ceil(panels.length / cols);
+    var gap = parseFloat(getComputedStyle(box).rowGap) || 16;
+    var top = box.getBoundingClientRect().top + window.scrollY;
+    var avail = window.innerHeight - top - 72;            // 72 : note et marge du bas
+    var h = (avail - (rows - 1) * gap) / rows - chrome;
+    return Math.round(Math.max(180, Math.min(h, minW * 0.7, 620)));
+  }
   function render(days) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     // Les prix sont souvent annoncés la veille (Belgique « dès demain ») : le graphique
@@ -362,7 +403,14 @@
     TODAY = today.getTime();
     var box = document.getElementById("charts");
     box.innerHTML = "";
+    CHART_H = 0;
     FUELS.forEach(function (f) { drawPanel(f, SERIES, from, to, box); });
+    var fitted = fitHeight(box);
+    if (fitted) {
+      CHART_H = fitted;
+      box.innerHTML = "";
+      FUELS.forEach(function (f) { drawPanel(f, SERIES, from, to, box); });
+    }
     CURRENT_DAYS = days;
     document.querySelectorAll(".controls button").forEach(function (b) {
       b.setAttribute("aria-pressed", String(+b.dataset.days === days));
