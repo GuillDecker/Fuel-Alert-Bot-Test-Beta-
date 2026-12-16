@@ -1,4 +1,6 @@
 name: Fuel Price Checker
+# Sécurité : chaque action GitHub est fixée à une version exacte (empreinte), pas à une étiquette
+# qui pourrait être déplacée : personne ne peut glisser du code modifié dans ce workflow.
  
 # Chaîne auto-relancée : chaque run vérifie les prix, attend le prochain
 # multiple de 5 minutes, puis lance le run suivant.
@@ -29,10 +31,10 @@ jobs:
     timeout-minutes: 360   # maximum autorisé par GitHub (6 h)
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
  
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
