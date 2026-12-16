@@ -35,17 +35,7 @@
       "since": null
     }
   },
-  "incidents": {
-    "date:fr_fioul": {
-      "body": "Les prix de Bulletin pétrolier UE (mazout France) sont lus correctement, mais pas leur date de validité (Mazout). La notification affichera « ? » à la place de la date.\nAdresse : https://energy.ec.europa.eu/document/download/264c2d0f-f161-4ea3-a777-78faae59bea0_en?filename=Weekly%20Oil%20Bulletin%20Weekly%20prices%20with%20Taxes%20-%202024-02-19.xlsx",
-      "last_sent": "2026-12-16T18:02:35+01:00",
-      "mail_sent": true,
-      "ntfy_sent": true,
-      "opened": "2026-12-16T18:02:35+01:00",
-      "reminder": false,
-      "title": "Date de validité illisible sur Bulletin pétrolier UE (mazout France)"
-    }
-  },
+  "incidents": {},
   "last_notif": {
     "be": {
       "diesel": {
