@@ -1,12 +1,12 @@
 name: Page des graphiques
 
 # Publie le dossier docs/ (la page des graphiques) sur GitHub Pages.
-# Ne tourne que quand la page elle-même change : les sauvegardes de prix
+# Ne tourne que quand la page elle-même (ou ce fichier) change : les sauvegardes de prix
 # toutes les 5 minutes ne la déclenchent pas (la page lit history.csv en direct).
 on:
   push:
     branches: [main]
-    paths: ["docs/**"]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,27 +16,55 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  # 1) Emballer la page.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
 
       - name: Configurer GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Préparer la page
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
-      - name: Publier
-        id: deployment
-        uses: actions/deploy-pages@v4
+  # 2) Publier, dans un second temps : GitHub met parfois quelques secondes à enregistrer
+  #    le paquet (« Found 0 artifact(s) »). On attend, et on réessaie jusqu'à 3 fois.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.essai3.outputs.page_url || steps.essai2.outputs.page_url || steps.essai1.outputs.page_url }}
+    steps:
+      - name: Publier (essai 1)
+        id: essai1
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Patienter 60 s
+        if: steps.essai1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Publier (essai 2)
+        id: essai2
+        if: steps.essai1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Patienter 3 min
+        if: steps.essai1.outcome == 'failure' && steps.essai2.outcome == 'failure'
+        run: sleep 180
+
+      - name: Publier (essai 3)
+        id: essai3
+        if: steps.essai1.outcome == 'failure' && steps.essai2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
