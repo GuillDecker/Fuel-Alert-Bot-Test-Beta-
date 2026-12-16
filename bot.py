@@ -43,6 +43,11 @@ NTFY_ALERT_URL = os.environ.get("NTFY_ALERT_URL", "").strip()
 MAIL_ADDRESS = os.environ.get("MAIL_ADDRESS", "").strip()
 MAIL_APP_PASSWORD = os.environ.get("MAIL_APP_PASSWORD", "").replace(" ", "").strip()
 
+# Page des graphiques (GitHub Pages du dépôt) : https://<compte>.github.io/<dépôt>/
+_REPO = os.environ.get("GITHUB_REPOSITORY", "").strip()
+GRAPH_URL = (f"https://{_REPO.split('/')[0].lower()}.github.io/{_REPO.split('/', 1)[1]}/"
+             if "/" in _REPO else "")
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                   "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -445,7 +450,7 @@ def fetch_all(names):
 # ─── Cache ──────────────────────────────────────────────────────────
 def empty_cache():
     return {"version": 2, "prices": {"lu": {}, "be": {}, "fr": {}}, "health": {}, "incidents": {},
-            "fioul_watch": {}}
+            "fioul_watch": {}, "last_notif": {}}
 
 
 def load_cache():
@@ -495,16 +500,19 @@ def append_history(rows):
 
 
 # ─── Envois ─────────────────────────────────────────────────────────
-def send_ntfy(url, title, message, priority="high", tags=""):
-    """Retourne (succès, erreur)."""
+def send_ntfy(url, title, message, priority="high", tags="", click=""):
+    """Retourne (succès, erreur). click : page ouverte quand on touche la notif."""
     if not url:
         log(f"⚠️ Canal ntfy non configuré — message non envoyé :\n{title}\n{message}")
         return True, None
+    headers = {"Title": title.encode("utf-8"), "Priority": priority, "Tags": tags}
+    if click:
+        headers["Click"] = click
     try:
         r = requests.post(
             url,
             data=message.encode("utf-8"),
-            headers={"Title": title.encode("utf-8"), "Priority": priority, "Tags": tags},
+            headers=headers,
             timeout=15,
         )
         r.raise_for_status()
@@ -695,12 +703,19 @@ def fr_date_line(entries, fioul_published=None):
     return f"📅 🇫🇷 Carburants relevés le {fmt_date(d('diesel'))} · {mazout}"
 
 
-def fr_lines(fuel, current_fr, old_fr):
+def fr_changed_keys(current_fr, old_fr):
+    """Prix français qui ont bougé depuis la notif précédente."""
+    return [k for k, e in current_fr.items()
+            if e is not None and old_fr.get(k) is not None
+            and trunc3(e["value"]) != trunc3(old_fr[k])]
+
+
+def fr_lines(fuel, current_fr, old_fr, recalls_fr):
     """Lignes France : hausse/baisse calculée depuis la notif précédente, comme LU/BE."""
     def line(key, suffix):
         entry, old = current_fr.get(key), old_fr.get(key)
         changed = entry is not None and old is not None and trunc3(entry["value"]) != trunc3(old)
-        return f"{price_line('🇫🇷', entry, old, changed)} {suffix}"
+        return f"{price_line('🇫🇷', entry, old, changed, recalls_fr.get(key))} {suffix}"
     if fuel == "mazout":
         return [line("mazout", "moyenne nationale")]
     return [line(fuel, "hors autoroute"), line(fuel + "_a", "sur autoroute 🛣️")]
@@ -717,21 +732,47 @@ def trophy(entries):
     return names[winners[0]] if len(winners) == 1 else "🤝 Égalité !"
 
 
-def price_line(flag, entry, old, changed):
+def variation(new, old):
+    delta = trunc3(new) - trunc3(old)
+    return f"📈 Hausse de +{delta:.3f}€" if delta > 0 else f"📉 Baisse de {abs(delta):.3f}€"
+
+
+def price_line(flag, entry, old, changed, recall=None):
+    """recall : changement annoncé dans la notif précédente, répété une seule fois
+    (au cas où cette notif se serait perdue en route vers les téléphones)."""
     if entry is None:
         return f"{flag} n/d"
     value = entry["value"]
     if old is None:
         status = "🆕 Nouveau"
-    elif not changed:
-        status = "⚖️ Stable"
+    elif changed:
+        status = variation(value, old)
+    elif recall and trunc3(Decimal(recall["new"])) == trunc3(value):
+        status = variation(value, Decimal(recall["old"]))
+        if recall.get("date"):
+            status += f" le {fmt_date(date.fromisoformat(recall['date']))}"
     else:
-        delta = trunc3(value) - trunc3(old)
-        status = f"📈 Hausse de +{delta:.3f}€" if delta > 0 else f"📉 Baisse de {abs(delta):.3f}€"
+        status = "⚖️ Stable"
     return f"{flag} {fmt_price(value)} ({status})"
 
 
-def build_notification(current, old_values, changed, fioul_published=None):
+def notif_changes(current, old_values, changed):
+    """Changements annoncés par une notif, gardés pour le rappel dans la suivante."""
+    record = {"lu": {}, "be": {}, "fr": {}}
+    keys = [(c, f) for c, f in changed if old_values[c].get(f) is not None]
+    keys += [("fr", k) for k in fr_changed_keys(current["fr"], old_values["fr"])]
+    for country, fuel in keys:
+        entry = current[country][fuel]
+        record[country][fuel] = {
+            "old": str(old_values[country][fuel]),
+            "new": str(entry["value"]),
+            "date": entry["date"].isoformat() if entry.get("date") else None,
+        }
+    return record
+
+
+def build_notification(current, old_values, changed, fioul_published=None, recalls=None):
+    recalls = recalls or {}
     lu_changed = any(country == "lu" for country, _ in changed)
     be_changed = any(country == "be" for country, _ in changed)
     if lu_changed and be_changed:
@@ -752,10 +793,15 @@ def build_notification(current, old_values, changed, fioul_published=None):
         entries = {c: current[c].get(fuel) for c in ("lu", "be", "fr")}
         winner = trophy(entries)
         lines.append(f"{emoji} {label} | {winner}" if winner else f"{emoji} {label}")
-        lines.append(price_line("🇱🇺", entries["lu"], old_values["lu"].get(fuel), ("lu", fuel) in changed))
-        lines.append(price_line("🇧🇪", entries["be"], old_values["be"].get(fuel), ("be", fuel) in changed))
-        lines.extend(fr_lines(fuel, current["fr"], old_values["fr"]))
+        for country, flag in (("lu", "🇱🇺"), ("be", "🇧🇪")):
+            lines.append(price_line(flag, entries[country], old_values[country].get(fuel),
+                                    (country, fuel) in changed,
+                                    recalls.get(country, {}).get(fuel)))
+        lines.extend(fr_lines(fuel, current["fr"], old_values["fr"], recalls.get("fr", {})))
         lines.append("")
+
+    if GRAPH_URL:
+        lines.append(f"📈 Voir l'évolution des prix :\n{GRAPH_URL}")
 
     return "⛽️ Alerte Carburants", "\n".join(lines).strip()
 
@@ -859,12 +905,23 @@ def main():
         if (mazout_fr and mazout_fr["date"] and watch.get("published")
                 and watch.get("bulletin_date") == mazout_fr["date"].isoformat()):
             fioul_published = date.fromisoformat(watch["published"])
-        title, message = build_notification(current, old_values, changed, fioul_published)
+        title, message = build_notification(current, old_values, changed, fioul_published,
+                                            cache.get("last_notif"))
         ok, error = send_ntfy(NTFY_URL, title, message, priority="high",
-                              tags="fuelpump,rotating_light")
+                              tags="fuelpump,rotating_light", click=GRAPH_URL)
         update_ntfy_health(cache, alerts, ok, error, now)
         if ok:
             log(f"  ✅ Notification envoyée : {title}")
+            cache["last_notif"] = notif_changes(current, old_values, changed)
+            # La France entre aussi dans l'historique (pour la page des graphiques).
+            for key in fr_changed_keys(current["fr"], old_values["fr"]):
+                entry = current["fr"][key]
+                history_rows.append([
+                    now.isoformat(timespec="seconds"),
+                    "fr_fioul" if key == "mazout" else "fr_stations", key,
+                    str(old_values["fr"][key]), str(entry["value"]),
+                    entry["date"].isoformat() if entry.get("date") else "",
+                ])
         else:
             commit_prices = False  # on retentera au prochain run
             log("  Prix NON enregistrés — la notification sera renvoyée au prochain run.")
@@ -890,12 +947,31 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--chain-error":
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "--chain-error":
         send_alert_once(
-            "La chaîne des 5 min n'a pas pu lancer le run suivant",
-            "GitHub a refusé trois fois de démarrer le run suivant.\n"
-            "Le watchdog relancera la chaîne automatiquement (délai : environ 10 min, "
-            "selon GitHub). Si cette alerte revient souvent, vérifie githubstatus.com.",
+            "La chaîne des 5 min n'arrive pas à lancer le run suivant",
+            "GitHub refuse depuis 15 minutes de démarrer le run suivant (erreur de son côté).\n"
+            "Le bot continue d'essayer toutes les minutes, pendant 5h30 au maximum : "
+            "tu n'as rien à faire.\n"
+            "Tu recevras un message « Résolu » dès que la chaîne repartira.",
+        )
+        sys.exit(0)
+    if arg == "--chain-resolved":
+        minutes = sys.argv[2] if len(sys.argv) > 2 else "?"
+        body = (f"GitHub a de nouveau accepté de lancer le run suivant, après {minutes} min "
+                "de refus.\nLa chaîne des 5 min est repartie toute seule.")
+        send_mail("✅ Résolu — Fuel Alert Bot — La chaîne des 5 min est repartie", body)
+        send_ntfy(NTFY_ALERT_URL, "✅ Résolu : la chaîne des 5 min est repartie", body,
+                  priority="default", tags="white_check_mark")
+        sys.exit(0)
+    if arg == "--chain-giveup":
+        send_alert_once(
+            "La chaîne des 5 min est arrêtée — action nécessaire",
+            "GitHub refuse depuis 5h30 de démarrer le run suivant : le bot a dû abandonner.\n"
+            "Relance la chaîne à la main : onglet Actions → Fuel Price Checker → "
+            "Run workflow.\n"
+            "(Le Watchdog peut aussi la relancer, mais GitHub ne le déclenche que rarement.)",
         )
         sys.exit(0)
     sys.exit(main())
