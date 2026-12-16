@@ -869,6 +869,10 @@ def main():
     else:
         bulletin_date = fioul_result[1].get("mazout")
         bulletin_iso = bulletin_date.isoformat() if bulletin_date else None
+        if bulletin_date:
+            # Date lue correctement : un incident « date illisible » ouvert plus tôt est clos tout de suite,
+            # sans attendre la prochaine notif. (On n'en ouvre jamais ici : seule la lecture des notifs compte.)
+            alerts.resolve("date:fr_fioul")
         if bulletin_iso and watch.get("bulletin_date") != bulletin_iso:
             first_seen = bool(watch)  # au tout premier passage, la date de publication est inconnue
             watch.clear()
