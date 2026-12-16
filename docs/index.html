@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9eef6" id="theme-color">
 <!-- Sécurité : la page ne peut charger que ses propres fichiers et les prix du dépôt GitHub.
      Aucun script extérieur, aucun envoi de données, aucun formulaire. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-9kj1yRIm8A5SRwAB/9/Kv3XhxnNiI6NNtj02AkZY2KQ='; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-4N1MjOg4PxePyKbpjJfztNatN9mP3B3uPuriM7HWW2A='; style-src 'sha256-FuCi+4QDfCmrVSMCMZGTguQ8ZP/gOHdPG+Lfu90W99A='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <script>
   // Anti-« page piégée » : si un autre site essaie d'afficher cette page dans un cadre
@@ -490,10 +490,24 @@
   var NS = "http://www.w3.org/2000/svg";
   function el(name, attrs, parent) {
     var e = document.createElementNS(NS, name);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    for (var k in attrs) {
+      if (k === "style") e.style.cssText = attrs[k];   // style posé par le navigateur, jamais écrit dans le code HTML
+      else e.setAttribute(k, attrs[k]);
+    }
     if (parent) parent.appendChild(e);
     return e;
   }
+  // Construction de la page élément par élément, textes insérés comme texte pur :
+  // aucun code HTML n'est jamais fabriqué à partir des données (la page l'interdit d'ailleurs, voir CSP).
+  function h(tag, cls, kids, css) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (css) e.style.cssText = css;
+    (kids || []).forEach(function (k) { if (k !== null && k !== undefined) e.appendChild(typeof k === "string" ? document.createTextNode(k) : k); });
+    return e;
+  }
+  function dot(c) { return h("i", c.dash ? "hollow" : "", null, (c.dash ? "border-color:" : "background:") + c.color); }
+  function status(msg) { return h("p", "status", [msg]); }
 
   function niceTicks(min, max, count) {
     var span = max - min || 0.01, raw = span / count;
@@ -603,9 +617,10 @@
       if (!animate) s.style.animation = "none";
       var all = series[sid(l.c, fuel)] || [];
       var last = all.length ? all[all.length - 1] : null;
-      s.innerHTML = (l.c.dash ? '<i class="hollow" style="border-color:' + l.c.color + '"></i>' : '<i style="background:' + l.c.color + '"></i>') + l.c.flag + " " + l.c.name +
-        (l.now !== null ? " <b></b>" : "") +
-        (last && last.t > TODAY ? ' <span class="soon">dès le ' + fmtDay(last.t) + "</span>" : "");
+      [dot(l.c), l.c.flag + " " + l.c.name,
+       l.now !== null ? " " : null, l.now !== null ? h("b") : null,
+       last && last.t > TODAY ? " " : null, last && last.t > TODAY ? h("span", "soon", ["dès le " + fmtDay(last.t)]) : null
+      ].forEach(function (k) { if (k !== null) s.appendChild(typeof k === "string" ? document.createTextNode(k) : k); });
       legend.appendChild(s);
       if (l.now !== null) countUp(s.querySelector("b"), l.now, index * 110 + j * 90 + 400, panel);
       ripple(s);
@@ -716,17 +731,17 @@
       var box = svg.getBoundingClientRect();
       var x = X(Math.max(from, Math.min(to, t)));
       cross.style.transform = "translateX(" + x + "px)";
-      var html = '<div class="d">' + fmtDayLong(t) + "</div>";
+      var rowsTip = [h("div", "d", [fmtDayLong(t)])];
       lines.forEach(function (l, j) {
         var v = valueAt(series[sid(l.c, fuel)], t);
         if (v !== null) {
-          html += '<div class="r">' + (l.c.dash ? '<i class="hollow" style="border-color:' + l.c.color + '"></i>' : '<i style="background:' + l.c.color + '"></i>') + l.c.flag + " " + fmtPrice(v) + "</div>";
+          rowsTip.push(h("div", "r", [dot(l.c), l.c.flag + " " + fmtPrice(v)]));
           markers[j].style.transform = "translate(" + x + "px," + Y(v) + "px)";
           markers[j].style.display = "";
         } else markers[j].style.display = "none";
       });
       svg.classList.add("hover");
-      tip.innerHTML = html;
+      tip.replaceChildren.apply(tip, rowsTip);
       tip.classList.add("on");
       var left = x * box.width / W + 14;
       if (left + tip.offsetWidth > box.width) left = x * box.width / W - tip.offsetWidth - 14;
@@ -756,7 +771,7 @@
 
     // Vue tableau : les changements de la période, dans un tiroir animé.
     var det = document.createElement("div");
-    var rowsHtml = "";
+    var trs = [];
     var changes = [];
     COUNTRIES.forEach(function (c) {
       (series[sid(c, fuel)] || []).forEach(function (p, i, arr) {
@@ -764,15 +779,21 @@
       });
     });
     changes.sort(function (a, b) { return b.t - a.t; }).forEach(function (ch, k) {
-      rowsHtml += '<tr data-t="' + ch.t + '"><td>' + fmtDay(ch.t) + "</td><td>" + ch.c.flag + "</td><td>" + fmtPrice(ch.v) +
-        '</td><td class="' + (ch.d > 0 ? "up" : "down") + '">' + (ch.d > 0 ? "▲ +" : "▼ −") + Math.abs(ch.d).toFixed(3) + "</td></tr>";
+      var tr = h("tr", "", [h("td", "", [fmtDay(ch.t)]), h("td", "", [ch.c.flag]), h("td", "", [fmtPrice(ch.v)]),
+        h("td", ch.d > 0 ? "up" : "down", [(ch.d > 0 ? "▲ +" : "▼ −") + Math.abs(ch.d).toFixed(3)])]);
+      tr.dataset.t = String(ch.t);
+      trs.push(tr);
     });
     det.className = "changes";
-    det.innerHTML = '<button type="button" class="chg-btn" aria-expanded="false"><span class="chev">›</span>' +
-      '<span class="lbl">Voir les changements en tableau</span>' + (changes.length ? '<span class="count">' + changes.length + "</span>" : "") + "</button>" +
-      '<div class="drawer"><div class="tbl-wrap">' +
-      (rowsHtml ? "<table><thead><tr><th>Date</th><th>Pays</th><th>Prix</th><th>Écart</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>"
-                : "<p>Aucun changement sur cette période.</p>") + "</div></div>";
+    var btnEl = h("button", "chg-btn", [h("span", "chev", ["›"]), h("span", "lbl", ["Voir les changements en tableau"]),
+      changes.length ? h("span", "count", [String(changes.length)]) : null]);
+    btnEl.type = "button"; btnEl.setAttribute("aria-expanded", "false");
+    var tableEl = trs.length
+      ? h("table", "", [h("thead", "", [h("tr", "", ["Date", "Pays", "Prix", "Écart"].map(function (x) { return h("th", "", [x]); }))]),
+                        h("tbody", "", trs)])
+      : h("p", "", ["Aucun changement sur cette période."]);
+    det.appendChild(btnEl);
+    det.appendChild(h("div", "drawer", [h("div", "tbl-wrap", [tableEl])]));
     panel.appendChild(det);
     var btn = det.querySelector(".chg-btn"), drawer = det.querySelector(".drawer"), wrapT = det.querySelector(".tbl-wrap");
     var rows = Array.prototype.slice.call(det.querySelectorAll("tbody tr"));
@@ -879,13 +900,13 @@
     TODAY = today.getTime();
     var box = document.getElementById("charts");
     var firstPaint = CURRENT_DAYS === null;
-    box.innerHTML = "";
+    box.replaceChildren();
     CHART_H = 0;
     ANIMATE_NUMBERS = false;
     FUELS.forEach(function (f, i) { drawPanel(f, SERIES, from, to, box, i, false); });
     var fitted = fitHeight(box);
     CHART_H = fitted;
-    box.innerHTML = "";
+    box.replaceChildren();
     ANIMATE_NUMBERS = animate && firstPaint;
     FUELS.forEach(function (f, i) { drawPanel(f, SERIES, from, to, box, i, animate); });
     CURRENT_DAYS = days;
@@ -963,7 +984,7 @@
   applyTheme(themePref());
 
   var urls = dataUrls();
-  if (!urls) { document.getElementById("charts").innerHTML = '<p class="status">Page introuvable.</p>'; return; }
+  if (!urls) { document.getElementById("charts").replaceChildren(status("Page introuvable.")); return; }
   Promise.all(urls.map(function (u, i) {
     return fetch(u, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" }).then(function (r) {
       if (!r.ok) { if (i === 0) throw new Error("HTTP " + r.status); return ""; }
@@ -986,7 +1007,7 @@
     document.getElementById("note").textContent =
       "Données mises à jour automatiquement à chaque changement de prix · Graphiques limités à 1 an";
   }).catch(function () {
-    document.getElementById("charts").innerHTML = '<p class="status">Impossible de charger les prix pour le moment. Réessaie dans quelques minutes.</p>';
+    document.getElementById("charts").replaceChildren(status("Impossible de charger les prix pour le moment. Réessaie dans quelques minutes."));
   });
 })();
 </script>
