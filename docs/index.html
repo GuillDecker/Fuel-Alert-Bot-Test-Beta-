@@ -4,11 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#e9eef6" id="theme-color">
+<!-- Sécurité : la page ne peut charger que ses propres fichiers et les prix du dépôt GitHub.
+     Aucun script extérieur, aucun envoi de données, aucun formulaire. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-aKF78O2XpR/ivYIXo/sC5RZ6tsLNO7H6Y+oqY13+m2E='; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="no-referrer">
 <script>
+  // Anti-« page piégée » : si un autre site essaie d'afficher cette page dans un cadre
+  // (pour la maquiller ou faire cliquer à l'aveugle), elle ne s'affiche pas.
+  if (window.top !== window.self) {
+    document.documentElement.style.display = "none";
+    try { window.top.location.replace(window.self.location.href); } catch (e) {}
+  }
   // Thème choisi (clair, sombre ou automatique) appliqué avant l'affichage : pas de flash.
   (function () {
     var pref = "auto";
     try { pref = localStorage.getItem("theme") || "auto"; } catch (e) {}
+    if (pref !== "light" && pref !== "dark") pref = "auto";
     var dark = pref === "dark" || (pref === "auto" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     document.documentElement.setAttribute("data-theme-pref", pref);
@@ -386,23 +397,42 @@
 
   /* ───────────── Données ───────────── */
   // Où lire les données : history.csv du dépôt (toujours à jour) + historique France reconstitué.
+  // Sécurité : les données viennent UNIQUEMENT du dépôt GitHub de cette page. Un lien modifié
+  // (paramètres ajoutés à l'adresse) ne peut pas faire afficher de faux prix.
+  // Seule exception : les tests sur l'ordinateur de développement (localhost), avec un nom de fichier simple.
+  var LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   function dataUrls() {
-    var q = new URLSearchParams(location.search);
-    if (q.get("csv")) return [q.get("csv"), q.get("backfill") || "history_fr_backfill.csv"];
+    var q = new URLSearchParams(location.search), csv = q.get("csv");
+    if (LOCAL && csv && /^[\w.-]+\.csv$/.test(csv)) return [csv, "history_fr_backfill.csv"];
     var owner = location.hostname.split(".")[0];
     var repo = location.pathname.split("/").filter(Boolean)[0] || "";
+    if (!/\.github\.io$/.test(location.hostname) || !/^[A-Za-z0-9-]{1,39}$/.test(owner) || !/^[A-Za-z0-9._-]{1,100}$/.test(repo)) return null;
     return ["https://raw.githubusercontent.com/" + owner + "/" + repo + "/main/history.csv?t=" + Date.now(),
             "history_fr_backfill.csv"];
   }
 
+  // Lecture stricte : chaque ligne doit avoir exactement le format attendu (date, source connue,
+  // carburant connu, prix plausibles). Toute ligne anormale est ignorée, jamais affichée.
+  var CSV_HEAD = "detecte_le,source,carburant,ancien_prix,nouveau_prix,valable_des";
+  var FUEL_KEYS = /^(diesel|sp95|sp98|mazout)(_a)?$/;
+  var RE_DT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}([+-]\d{2}:\d{2}|Z)?$/, RE_D = /^\d{4}-\d{2}-\d{2}$/, RE_P = /^\d{1,2}(\.\d{1,6})?$/;
+  function okPrice(v) { return RE_P.test(v) && +v >= 0.2 && +v <= 6; }
   function parseCsv(text) {
-    var lines = text.trim().split(/\r?\n/);
-    var head = lines.shift().split(",");
-    return lines.map(function (l) {
-      var cells = l.split(","), row = {};
+    if (typeof text !== "string" || text.length > 5000000) return [];
+    var lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+    if (lines.shift() !== CSV_HEAD) return [];
+    var head = CSV_HEAD.split(","), rows = [];
+    lines.forEach(function (l) {
+      var cells = l.split(",");
+      if (cells.length !== 6) return;
+      var row = {};
       head.forEach(function (h, i) { row[h] = cells[i]; });
-      return row;
+      if (!RE_DT.test(row.detecte_le) || !SOURCE_COUNTRY.hasOwnProperty(row.source) || !FUEL_KEYS.test(row.carburant)) return;
+      if (!okPrice(row.nouveau_prix) || (row.ancien_prix !== "" && !okPrice(row.ancien_prix))) return;
+      if (row.valable_des !== "" && !RE_D.test(row.valable_des)) return;
+      rows.push(row);
     });
+    return rows;
   }
 
   function dayOf(iso) { // "2026-11-28" → minuit local (ms)
@@ -917,8 +947,9 @@
   applyTheme(themePref());
 
   var urls = dataUrls();
+  if (!urls) { document.getElementById("charts").innerHTML = '<p class="status">Page introuvable.</p>'; return; }
   Promise.all(urls.map(function (u, i) {
-    return fetch(u, { cache: "no-store" }).then(function (r) {
+    return fetch(u, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" }).then(function (r) {
       if (!r.ok) { if (i === 0) throw new Error("HTTP " + r.status); return ""; }
       return r.text();
     }).catch(function (e) { if (i === 0) throw e; return ""; });
