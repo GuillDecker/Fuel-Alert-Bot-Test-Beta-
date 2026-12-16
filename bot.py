@@ -408,8 +408,8 @@ def parse_fr_fioul(raw):
     bulletin_date, divisor = None, Decimal(1)
     for row in rows[:5]:
         for cell in row:
-            if isinstance(cell, datetime) and bulletin_date is None:
-                bulletin_date = cell.date()
+            if bulletin_date is None:
+                bulletin_date = bulletin_cell_date(cell)
         unit = row[col] if len(row) > col else None
         if isinstance(unit, str) and unit.strip().lower().replace(" ", "") == "1000l":
             divisor = Decimal(1000)
@@ -423,6 +423,30 @@ def parse_fr_fioul(raw):
             return ({"mazout": check_range("fr_fioul", "mazout", price)},
                     {"mazout": bulletin_date})
     raise SourceError("Ligne « France » introuvable dans le Bulletin pétrolier")
+
+
+def bulletin_cell_date(cell):
+    """Date du Bulletin pétrolier, quelle que soit la façon dont la Commission l'enregistre :
+    vraie date Excel (jusqu'au 07/12/2026), texte « 2026-12-14 » (depuis le 16/12/2026),
+    texte « 14/12/2026 » ou « 14.12.2026 », ou numéro de série Excel."""
+    found = None
+    if isinstance(cell, datetime):
+        found = cell.date()
+    elif isinstance(cell, date):
+        found = cell
+    elif isinstance(cell, (int, float)) and not isinstance(cell, bool) and 40000 < cell < 80000:
+        found = date(1899, 12, 30) + timedelta(days=int(cell))
+    elif isinstance(cell, str):
+        text = cell.strip()
+        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y", "%Y-%m-%d %H:%M:%S"):
+            try:
+                found = datetime.strptime(text, fmt).date()
+                break
+            except ValueError:
+                pass
+    if found and 2020 <= found.year <= 2100:
+        return found
+    return None
 
 
 PARSERS = {"carbu_lu": parse_carbu_lu, "petrol_lu": parse_petrol_lu, "spf_be": parse_spf_be,
