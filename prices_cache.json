@@ -35,72 +35,165 @@
       "since": null
     }
   },
-  "incidents": {},
-  "prices": {
+  "incidents": {
+    "date:fr_fioul": {
+      "body": "Les prix de Bulletin pétrolier UE (mazout France) sont lus correctement, mais pas leur date de validité (Mazout). La notification affichera « ? » à la place de la date.\nAdresse : https://energy.ec.europa.eu/document/download/264c2d0f-f161-4ea3-a777-78faae59bea0_en?filename=Weekly%20Oil%20Bulletin%20Weekly%20prices%20with%20Taxes%20-%202024-02-19.xlsx",
+      "last_sent": "2026-12-16T18:02:35+01:00",
+      "mail_sent": true,
+      "ntfy_sent": true,
+      "opened": "2026-12-16T18:02:35+01:00",
+      "reminder": false,
+      "title": "Date de validité illisible sur Bulletin pétrolier UE (mazout France)"
+    }
+  },
+  "last_notif": {
     "be": {
       "diesel": {
-        "date": "2026-10-27",
-        "value": "2.4440"
+        "date": "2026-12-17",
+        "new": "2.0660",
+        "old": "2.4440"
       },
       "mazout": {
-        "date": "2026-10-27",
-        "value": "1.5860"
+        "date": "2026-12-17",
+        "new": "1.1333",
+        "old": "1.5860"
       },
       "sp95": {
-        "date": "2026-10-27",
-        "value": "2.0020"
+        "date": "2026-12-17",
+        "new": "1.7990",
+        "old": "2.0020"
       },
       "sp98": {
-        "date": "2026-10-27",
-        "value": "2.1630"
+        "date": "2026-12-17",
+        "new": "1.8650",
+        "old": "2.1630"
       }
     },
     "fr": {
       "diesel": {
-        "date": "2026-10-26",
-        "value": "2.375"
+        "date": "2026-12-16",
+        "new": "1.909",
+        "old": "2.375"
       },
       "diesel_a": {
-        "date": "2026-10-26",
-        "value": "2.459"
+        "date": "2026-12-16",
+        "new": "2.117",
+        "old": "2.459"
       },
       "mazout": {
-        "date": "2026-10-19",
-        "value": "1.93078"
+        "date": null,
+        "new": "1.47144",
+        "old": "1.93078"
       },
       "sp95": {
-        "date": "2026-10-26",
-        "value": "2.126"
+        "date": "2026-12-16",
+        "new": "1.869",
+        "old": "2.126"
       },
       "sp95_a": {
-        "date": "2026-10-26",
-        "value": "2.267"
+        "date": "2026-12-16",
+        "new": "2.006",
+        "old": "2.267"
       },
       "sp98": {
-        "date": "2026-10-26",
-        "value": "2.243"
+        "date": "2026-12-16",
+        "new": "1.979",
+        "old": "2.243"
       },
       "sp98_a": {
-        "date": "2026-10-26",
-        "value": "2.355"
+        "date": "2026-12-16",
+        "new": "2.107",
+        "old": "2.355"
       }
     },
     "lu": {
       "diesel": {
-        "date": "2026-10-23",
-        "value": "2.054"
+        "date": "2026-12-16",
+        "new": "1.700",
+        "old": "2.054"
       },
       "mazout": {
-        "date": "2026-10-23",
-        "value": "1.544"
+        "date": "2026-12-16",
+        "new": "1.191",
+        "old": "1.544"
       },
       "sp95": {
-        "date": "2026-10-23",
-        "value": "1.746"
+        "date": "2026-12-16",
+        "new": "1.558",
+        "old": "1.746"
       },
       "sp98": {
-        "date": "2026-10-23",
-        "value": "1.901"
+        "date": "2026-12-16",
+        "new": "1.677",
+        "old": "1.901"
+      }
+    }
+  },
+  "prices": {
+    "be": {
+      "diesel": {
+        "date": "2026-12-17",
+        "value": "2.0660"
+      },
+      "mazout": {
+        "date": "2026-12-17",
+        "value": "1.1333"
+      },
+      "sp95": {
+        "date": "2026-12-17",
+        "value": "1.7990"
+      },
+      "sp98": {
+        "date": "2026-12-17",
+        "value": "1.8650"
+      }
+    },
+    "fr": {
+      "diesel": {
+        "date": "2026-12-16",
+        "value": "1.909"
+      },
+      "diesel_a": {
+        "date": "2026-12-16",
+        "value": "2.117"
+      },
+      "mazout": {
+        "date": null,
+        "value": "1.47144"
+      },
+      "sp95": {
+        "date": "2026-12-16",
+        "value": "1.869"
+      },
+      "sp95_a": {
+        "date": "2026-12-16",
+        "value": "2.006"
+      },
+      "sp98": {
+        "date": "2026-12-16",
+        "value": "1.979"
+      },
+      "sp98_a": {
+        "date": "2026-12-16",
+        "value": "2.107"
+      }
+    },
+    "lu": {
+      "diesel": {
+        "date": "2026-12-16",
+        "value": "1.700"
+      },
+      "mazout": {
+        "date": "2026-12-16",
+        "value": "1.191"
+      },
+      "sp95": {
+        "date": "2026-12-16",
+        "value": "1.558"
+      },
+      "sp98": {
+        "date": "2026-12-16",
+        "value": "1.677"
       }
     }
   },
