@@ -1,4 +1,6 @@
 name: Test France
+# Sécurité : chaque action GitHub est fixée à une version exacte (empreinte), pas à une étiquette
+# qui pourrait être déplacée : personne ne peut glisser du code modifié dans ce workflow.
  
 # À lancer à la main uniquement : télécharge les deux sources françaises
 # et affiche les prix calculés. Aucun envoi, aucune modification du cache.
@@ -14,16 +16,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
  
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
  
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: 'pip install --require-hashes --only-binary=:all: -r requirements.txt'
  
       - name: Tester les sources françaises
         run: python test_france.py
