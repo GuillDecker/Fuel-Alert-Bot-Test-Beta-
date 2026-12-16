@@ -1,1 +1,390 @@
-test 
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Évolution des prix carburants</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e4e4e0;
+    --grid: #ececea;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --series-lu: #257de0;
+    --series-be: #f47230;
+    --series-fr: #00b894;
+    --accent-soft: #eef4fd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --surface-0: #111111;
+      --surface-1: #191919;
+      --border: #2c2c2c;
+      --grid: #262626;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --series-lu: #338ced;
+      --series-be: #e76624;
+      --series-fr: #00a888;
+      --accent-soft: #1d2633;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --border: #2c2c2c;
+    --grid: #262626;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --series-lu: #338ced;
+    --series-be: #e76624;
+    --series-fr: #00a888;
+    --accent-soft: #1d2633;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--surface-0);
+    color: var(--text-primary);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 18px; }
+  .controls { display: flex; gap: 0; margin: 0 0 16px; background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 10px; padding: 3px; width: max-content; }
+  .controls button { appearance: none; border: 0; background: transparent; color: var(--text-secondary);
+    font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
+  .controls button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; }
+  .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px 14px 10px; margin: 0 0 14px; }
+  .panel h2 { font-size: 16px; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
+  .panel h2 .best { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 6px; font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
+  .legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .legend b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+  .axis text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .grid line { stroke: var(--grid); stroke-width: 1; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2; }
+  .tip .d { color: var(--text-secondary); margin-bottom: 2px; }
+  .tip .r { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .tip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  details { margin-top: 4px; font-size: 13px; }
+  summary { color: var(--text-secondary); cursor: pointer; padding: 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  th, td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 500; }
+  .note { color: var(--text-secondary); font-size: 12px; margin-top: 18px; }
+  .status { color: var(--text-secondary); padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>⛽️ Évolution des prix</h1>
+  <p class="sub">🇱🇺 Luxembourg et 🇧🇪 Belgique : prix maximum officiels · 🇫🇷 France : prix typique hors autoroute</p>
+  <div class="controls" role="group" aria-label="Période affichée">
+    <button type="button" data-days="31">1 mois</button>
+    <button type="button" data-days="92">3 mois</button>
+    <button type="button" data-days="365">1 an</button>
+  </div>
+  <div id="charts"><p class="status">Chargement des prix…</p></div>
+  <p class="note" id="note"></p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var DEFAULT_DAYS = 92;
+  var MAX_DAYS = 365;
+  var COUNTRIES = [
+    { key: "lu", flag: "🇱🇺", name: "Luxembourg", color: "var(--series-lu)" },
+    { key: "be", flag: "🇧🇪", name: "Belgique", color: "var(--series-be)" },
+    { key: "fr", flag: "🇫🇷", name: "France", color: "var(--series-fr)" }
+  ];
+  var FUELS = [
+    { key: "diesel", label: "🟡 Diesel" },
+    { key: "sp95", label: "🟢 SP95" },
+    { key: "sp98", label: "🔵 SP98" },
+    { key: "mazout", label: "🔥 Mazout de chauffage" }
+  ];
+  var SOURCE_COUNTRY = { carbu_lu: "lu", petrol_lu: "lu", spf_be: "be", fr_stations: "fr", fr_fioul: "fr" };
+  var DAY = 86400000;
+
+  // Où lire les données : history.csv du dépôt (toujours à jour) + historique France reconstitué.
+  function dataUrls() {
+    var q = new URLSearchParams(location.search);
+    if (q.get("csv")) return [q.get("csv"), q.get("backfill") || "history_fr_backfill.csv"];
+    var owner = location.hostname.split(".")[0];
+    var repo = location.pathname.split("/").filter(Boolean)[0] || "";
+    return ["https://raw.githubusercontent.com/" + owner + "/" + repo + "/main/history.csv?t=" + Date.now(),
+            "history_fr_backfill.csv"];
+  }
+
+  function parseCsv(text) {
+    var lines = text.trim().split(/\r?\n/);
+    var head = lines.shift().split(",");
+    return lines.map(function (l) {
+      var cells = l.split(","), row = {};
+      head.forEach(function (h, i) { row[h] = cells[i]; });
+      return row;
+    });
+  }
+
+  function dayOf(iso) { // "2026-11-28" → minuit local (ms)
+    var p = iso.slice(0, 10).split("-");
+    return new Date(+p[0], +p[1] - 1, +p[2]).getTime();
+  }
+  function trunc3(v) { return Math.floor(v * 1000 + 1e-6) / 1000; }
+  function fmtPrice(v) { return trunc3(v).toFixed(3) + " €"; }
+  function fmtDay(t) { var d = new Date(t); return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0"); }
+  function fmtDayLong(t) { return new Date(t).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "long" }); }
+
+  // Séries en escalier : un prix reste valable jusqu'au changement suivant.
+  function buildSeries(rows) {
+    // Début du suivi de chaque pays : le prix d'avant le premier changement vaut depuis ce jour-là.
+    var series = {}, start = {};
+    rows.forEach(function (r) {
+      var c = SOURCE_COUNTRY[r.source];
+      if (!c || !r.carburant || r.carburant.indexOf("_a") > 0) return;
+      var when = dayOf(r.valable_des || r.detecte_le);
+      start[c] = Math.min(start[c] === undefined ? Infinity : start[c], when);
+      var id = c + ":" + r.carburant;
+      (series[id] = series[id] || []).push({ t: when, v: parseFloat(r.nouveau_prix), old: parseFloat(r.ancien_prix), detected: r.detecte_le });
+    });
+    Object.keys(series).forEach(function (id) {
+      var pts = series[id].sort(function (a, b) { return a.t - b.t || (a.detected < b.detected ? -1 : 1); });
+      var out = [];
+      var s0 = start[id.split(":")[0]];
+      if (!isNaN(pts[0].old) && s0 < pts[0].t) out.push({ t: s0, v: pts[0].old });
+      pts.forEach(function (p) {
+        if (out.length && out[out.length - 1].t === p.t) out[out.length - 1].v = p.v; // même jour : dernier prix
+        else out.push({ t: p.t, v: p.v });
+      });
+      series[id] = out;
+    });
+    return series;
+  }
+
+  function valueAt(pts, t) {
+    var v = null;
+    for (var i = 0; i < pts.length && pts[i].t <= t; i++) v = pts[i].v;
+    return v;
+  }
+
+  var NS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function niceTicks(min, max, count) {
+    var span = max - min || 0.01, raw = span / count;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw))), steps = [1, 2, 2.5, 5, 10], step = mag;
+    for (var i = 0; i < steps.length; i++) if (steps[i] * mag >= raw) { step = steps[i] * mag; break; }
+    var ticks = [], s = Math.ceil(min / step) * step;
+    for (var v = s; v <= max + 1e-9; v += step) ticks.push(+v.toFixed(4));
+    return ticks;
+  }
+
+  function drawPanel(fuel, series, from, to, box) {
+    var panel = document.createElement("section");
+    panel.className = "panel";
+    box.appendChild(panel);
+    var h2 = document.createElement("h2");
+    h2.textContent = fuel.label;
+    panel.appendChild(h2);
+
+    var lines = COUNTRIES.map(function (c) {
+      var all = series[c.key + ":" + fuel.key] || [];
+      var pts = [], before = valueAt(all, from);
+      if (before !== null) pts.push({ t: from, v: before });
+      all.forEach(function (p) { if (p.t > from && p.t <= to) pts.push(p); });
+      if (pts.length) pts.push({ t: to, v: pts[pts.length - 1].v });
+      return { c: c, pts: pts, now: valueAt(all, to) };
+    }).filter(function (l) { return l.pts.length; });
+
+    var current = lines.filter(function (l) { return l.now !== null; });
+    if (current.length > 1) {
+      var best = current.reduce(function (a, b) { return trunc3(b.now) < trunc3(a.now) ? b : a; });
+      var tag = document.createElement("span");
+      tag.className = "best";
+      tag.textContent = "🏆 moins cher aujourd'hui : " + best.c.name;
+      h2.appendChild(tag);
+    }
+
+    var legend = document.createElement("div");
+    legend.className = "legend";
+    lines.forEach(function (l) {
+      var s = document.createElement("span");
+      s.innerHTML = '<i style="background:' + l.c.color + '"></i>' + l.c.flag + " " + l.c.name +
+        (l.now !== null ? " <b>" + fmtPrice(l.now) + "</b>" : "");
+      legend.appendChild(s);
+    });
+    panel.appendChild(legend);
+
+    var wrap = document.createElement("div");
+    wrap.className = "chart";
+    panel.appendChild(wrap);
+
+    if (!lines.length) {
+      var empty = document.createElement("p");
+      empty.className = "status";
+      empty.textContent = "Pas encore de données sur cette période.";
+      wrap.appendChild(empty);
+      return panel;
+    }
+
+    // Dessin à la taille réelle de l'écran : textes lisibles sur téléphone comme sur ordinateur.
+    var W = Math.max(280, Math.round(wrap.clientWidth || 700));
+    var H = Math.round(Math.max(190, Math.min(260, W * 0.42))), L = 40, R = 10, T = 10, B = 26;
+    var vals = [];
+    lines.forEach(function (l) { l.pts.forEach(function (p) { vals.push(p.v); }); });
+    var vmin = Math.min.apply(null, vals), vmax = Math.max.apply(null, vals);
+    var pad = Math.max((vmax - vmin) * 0.08, 0.01);
+    var yt = niceTicks(vmin - pad, vmax + pad, 4);
+    var y0 = Math.min(yt[0], vmin - pad), y1 = Math.max(yt[yt.length - 1], vmax + pad);
+    function X(t) { return L + (t - from) / (to - from) * (W - L - R); }
+    function Y(v) { return T + (1 - (v - y0) / (y1 - y0)) * (H - T - B); }
+
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": fuel.label.replace(/^\S+\s/, "") + " : évolution des prix par pays" }, wrap);
+    var grid = el("g", { "class": "grid" }, svg), axis = el("g", { "class": "axis" }, svg);
+    yt.forEach(function (v) {
+      el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v) }, grid);
+      el("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end" }, axis).textContent = v.toFixed(2);
+    });
+    var spanDays = (to - from) / DAY;
+    var every = spanDays <= 35 ? 7 : spanDays <= 100 ? (W < 500 ? 21 : 14) : (W < 500 ? 91 : 61);
+    for (var t = from; t <= to; t += every * DAY) {
+      var x = X(t), anchor = t === from ? "start" : (x > W - R - 30 ? "end" : "middle");
+      el("text", { x: x, y: H - 6, "text-anchor": anchor }, axis).textContent =
+        spanDays > 100 ? new Date(t).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" }) : fmtDay(t);
+    }
+
+    lines.forEach(function (l) {
+      var d = "";
+      l.pts.forEach(function (p, i) {
+        d += (i ? "H" + X(p.t).toFixed(1) + "V" : "M" + X(p.t).toFixed(1) + ",") + Y(p.v).toFixed(1);
+      });
+      el("path", { d: d, fill: "none", stroke: l.c.color, "stroke-width": 2,
+        "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, svg);
+      var last = l.pts[l.pts.length - 1];
+      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, fill: l.c.color, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+    });
+
+    // Survol / toucher : ligne verticale + prix des 3 pays ce jour-là.
+    var cross = el("line", { y1: T, y2: H - B, stroke: "var(--text-secondary)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }, svg);
+    var hit = el("rect", { x: L, y: 0, width: W - L - R, height: H, fill: "transparent" }, svg);
+    var tip = document.createElement("div");
+    tip.className = "tip";
+    wrap.appendChild(tip);
+    function show(evt) {
+      var box = svg.getBoundingClientRect();
+      var px = evt.clientX - box.left;
+      var t = from + Math.max(0, Math.min(1, (px * W / box.width - L) / (W - L - R))) * (to - from);
+      t = Math.round(t / DAY) * DAY;
+      var dayStart = new Date(t); dayStart.setHours(0, 0, 0, 0); t = dayStart.getTime();
+      var x = X(t);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      var html = '<div class="d">' + fmtDayLong(t) + "</div>";
+      lines.forEach(function (l) {
+        var v = valueAt(series[l.c.key + ":" + fuel.key], t);
+        if (v !== null) html += '<div class="r"><i style="background:' + l.c.color + '"></i>' + l.c.flag + " " + fmtPrice(v) + "</div>";
+      });
+      tip.innerHTML = html;
+      tip.style.display = "block";
+      var left = x * box.width / W + 12;
+      if (left + tip.offsetWidth > box.width) left = x * box.width / W - tip.offsetWidth - 12;
+      tip.style.left = Math.max(0, left) + "px";
+      tip.style.top = "8px";
+    }
+    function hide() { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; }
+    // Souris : suit le curseur. Doigt : l'info reste affichée jusqu'au toucher suivant.
+    hit.addEventListener("pointermove", show);
+    hit.addEventListener("pointerdown", show);
+    hit.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") hide(); });
+
+    // Vue tableau : les changements de la période.
+    var det = document.createElement("details");
+    var rowsHtml = "";
+    var changes = [];
+    COUNTRIES.forEach(function (c) {
+      (series[c.key + ":" + fuel.key] || []).forEach(function (p, i, arr) {
+        if (i && p.t > from && p.t <= to) changes.push({ t: p.t, c: c, v: p.v, d: p.v - arr[i - 1].v });
+      });
+    });
+    changes.sort(function (a, b) { return b.t - a.t; }).forEach(function (ch) {
+      rowsHtml += "<tr><td>" + fmtDay(ch.t) + "</td><td>" + ch.c.flag + "</td><td>" + fmtPrice(ch.v) +
+        "</td><td>" + (ch.d > 0 ? "+" : "−") + Math.abs(ch.d).toFixed(3) + "</td></tr>";
+    });
+    det.innerHTML = "<summary>Voir les changements en tableau</summary>" +
+      (rowsHtml ? "<table><thead><tr><th>Date</th><th>Pays</th><th>Prix</th><th>Écart</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>"
+                : "<p>Aucun changement sur cette période.</p>");
+    panel.appendChild(det);
+    return panel;
+  }
+
+  var SERIES = null, CURRENT_DAYS = null;
+  var resizeTimer = null, lastWidth = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (!SERIES || window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { render(CURRENT_DAYS); }, 150);
+  });
+  function render(days) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var to = today.getTime(), from = to - Math.min(days, MAX_DAYS) * DAY;
+    var box = document.getElementById("charts");
+    box.innerHTML = "";
+    FUELS.forEach(function (f) { drawPanel(f, SERIES, from, to, box); });
+    CURRENT_DAYS = days;
+    document.querySelectorAll(".controls button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(+b.dataset.days === days));
+    });
+    try { localStorage.setItem("periode", String(days)); } catch (e) {}
+  }
+
+  document.querySelectorAll(".controls button").forEach(function (b) {
+    b.addEventListener("click", function () { render(+b.dataset.days); });
+  });
+
+  var urls = dataUrls();
+  Promise.all(urls.map(function (u, i) {
+    return fetch(u, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) { if (i === 0) throw new Error("HTTP " + r.status); return ""; }
+      return r.text();
+    }).catch(function (e) { if (i === 0) throw e; return ""; });
+  })).then(function (texts) {
+    var rows = parseCsv(texts[0]);
+    if (texts[1]) {
+      var fromMain = {};
+      rows.forEach(function (r) { if (r.source === "fr_stations" || r.source === "fr_fioul") fromMain[r.detecte_le] = true; });
+      parseCsv(texts[1]).forEach(function (r) { if (!fromMain[r.detecte_le]) rows.push(r); });
+    }
+    SERIES = buildSeries(rows);
+    var saved = DEFAULT_DAYS;
+    try { saved = +localStorage.getItem("periode") || DEFAULT_DAYS; } catch (e) {}
+    render([31, 92, 365].indexOf(saved) >= 0 ? saved : DEFAULT_DAYS);
+    document.getElementById("note").textContent =
+      "Données mises à jour automatiquement à chaque changement de prix. Graphiques limités à 1 an.";
+  }).catch(function () {
+    document.getElementById("charts").innerHTML = '<p class="status">Impossible de charger les prix pour le moment. Réessaie dans quelques minutes.</p>';
+  });
+})();
+</script>
+</body>
+</html>
