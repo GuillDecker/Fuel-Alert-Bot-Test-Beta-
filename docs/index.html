@@ -70,6 +70,7 @@
   .legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
   .legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
   .legend b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .legend .soon { color: var(--text-secondary); font-size: 12px; }
   .chart { position: relative; }
   .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
   .axis text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -221,7 +222,7 @@
       var best = current.reduce(function (a, b) { return trunc3(b.now) < trunc3(a.now) ? b : a; });
       var tag = document.createElement("span");
       tag.className = "best";
-      tag.textContent = "🏆 moins cher aujourd'hui : " + best.c.name;
+      tag.textContent = "🏆 moins cher : " + best.c.name;
       h2.appendChild(tag);
     }
 
@@ -229,8 +230,11 @@
     legend.className = "legend";
     lines.forEach(function (l) {
       var s = document.createElement("span");
+      var all = series[l.c.key + ":" + fuel.key] || [];
+      var last = all.length ? all[all.length - 1] : null;
       s.innerHTML = '<i style="background:' + l.c.color + '"></i>' + l.c.flag + " " + l.c.name +
-        (l.now !== null ? " <b>" + fmtPrice(l.now) + "</b>" : "");
+        (l.now !== null ? " <b>" + fmtPrice(l.now) + "</b>" : "") +
+        (last && last.t > TODAY ? ' <span class="soon">dès le ' + fmtDay(last.t) + "</span>" : "");
       legend.appendChild(s);
     });
     panel.appendChild(legend);
@@ -274,6 +278,10 @@
         spanDays > 100 ? new Date(t).toLocaleDateString("fr-FR", { month: "short", year: "2-digit" }) : fmtDay(t);
     }
 
+    if (to > TODAY) { // repère « aujourd'hui » quand des prix sont déjà annoncés pour demain
+      el("line", { x1: X(TODAY), x2: X(TODAY), y1: T, y2: H - B, stroke: "var(--border)", "stroke-width": 1 }, svg);
+      el("text", { x: X(TODAY) - 4, y: T + 10, "text-anchor": "end", "class": "today" }, axis).textContent = "aujourd'hui";
+    }
     lines.forEach(function (l) {
       var d = "";
       l.pts.forEach(function (p, i) {
@@ -337,7 +345,7 @@
     return panel;
   }
 
-  var SERIES = null, CURRENT_DAYS = null;
+  var SERIES = null, CURRENT_DAYS = null, LAST_DAY = 0, TODAY = 0;
   var resizeTimer = null, lastWidth = window.innerWidth;
   window.addEventListener("resize", function () {
     if (!SERIES || window.innerWidth === lastWidth) return;
@@ -347,7 +355,11 @@
   });
   function render(days) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
-    var to = today.getTime(), from = to - Math.min(days, MAX_DAYS) * DAY;
+    // Les prix sont souvent annoncés la veille (Belgique « dès demain ») : le graphique
+    // va jusqu'au dernier prix annoncé, au plus 7 jours après aujourd'hui.
+    var to = Math.max(today.getTime(), Math.min(LAST_DAY, today.getTime() + 7 * DAY));
+    var from = today.getTime() - Math.min(days, MAX_DAYS) * DAY;
+    TODAY = today.getTime();
     var box = document.getElementById("charts");
     box.innerHTML = "";
     FUELS.forEach(function (f) { drawPanel(f, SERIES, from, to, box); });
@@ -376,6 +388,9 @@
       parseCsv(texts[1]).forEach(function (r) { if (!fromMain[r.detecte_le]) rows.push(r); });
     }
     SERIES = buildSeries(rows);
+    Object.keys(SERIES).forEach(function (id) {
+      SERIES[id].forEach(function (p) { LAST_DAY = Math.max(LAST_DAY, p.t); });
+    });
     var saved = DEFAULT_DAYS;
     try { saved = +localStorage.getItem("periode") || DEFAULT_DAYS; } catch (e) {}
     render([31, 92, 365].indexOf(saved) >= 0 ? saved : DEFAULT_DAYS);
