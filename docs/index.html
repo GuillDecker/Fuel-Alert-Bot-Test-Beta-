@@ -2,119 +2,283 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e9eef6" id="theme-color">
+<script>
+  // Thème choisi (clair, sombre ou automatique) appliqué avant l'affichage : pas de flash.
+  (function () {
+    var pref = "auto";
+    try { pref = localStorage.getItem("theme") || "auto"; } catch (e) {}
+    var dark = pref === "dark" || (pref === "auto" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme-pref", pref);
+  })();
+</script>
 <title>Évolution des prix carburants</title>
 <style>
+  /* ───────────── Thème (clair / sombre automatique) ───────────── */
   :root {
     color-scheme: light;
-    --surface-0: #f6f6f4;
-    --surface-1: #ffffff;
-    --border: #e4e4e0;
-    --grid: #ececea;
-    --text-primary: #191919;
-    --text-secondary: #666666;
+    --bg-1: #e9eef6;
+    --bg-2: #f6f1ea;
+    --glass: rgba(255, 255, 255, 0.55);
+    --glass-strong: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.75);
+    --glass-edge: rgba(20, 30, 60, 0.08);
+    --glass-shadow: 0 10px 40px rgba(30, 45, 90, 0.12), 0 2px 6px rgba(30, 45, 90, 0.06);
+    --sheen: rgba(255, 255, 255, 0.85);
+    --grid: rgba(25, 35, 60, 0.09);
+    --text-primary: #14182a;
+    --text-secondary: rgba(20, 24, 42, 0.62);
     --series-lu: #257de0;
     --series-be: #f47230;
     --series-fr: #00b894;
-    --accent-soft: #eef4fd;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      color-scheme: dark;
-      --surface-0: #111111;
-      --surface-1: #191919;
-      --border: #2c2c2c;
-      --grid: #262626;
-      --text-primary: #efefef;
-      --text-secondary: #9c9c9c;
-      --series-lu: #338ced;
-      --series-be: #e76624;
-      --series-fr: #00a888;
-      --accent-soft: #1d2633;
-    }
+    --series-fra: #c8264f;
+    --blob-a: 0.38;
+    --lines-a: 0.16;
   }
   :root[data-theme="dark"] {
-    color-scheme: dark;
-    --surface-0: #111111;
-    --surface-1: #191919;
-    --border: #2c2c2c;
-    --grid: #262626;
-    --text-primary: #efefef;
-    --text-secondary: #9c9c9c;
-    --series-lu: #338ced;
-    --series-be: #e76624;
-    --series-fr: #00a888;
-    --accent-soft: #1d2633;
-  }
+      color-scheme: dark;
+      --bg-1: #0b1022;
+      --bg-2: #141028;
+      --glass: rgba(22, 28, 50, 0.42);
+      --glass-strong: rgba(30, 36, 60, 0.78);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-edge: rgba(0, 0, 0, 0.35);
+      --glass-shadow: 0 14px 50px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
+      --sheen: rgba(255, 255, 255, 0.22);
+      --grid: rgba(255, 255, 255, 0.08);
+      --text-primary: #f1f4fb;
+      --text-secondary: rgba(225, 232, 248, 0.62);
+      --series-lu: #338ced;
+      --series-be: #eb7a1c;
+      --series-fr: #00a888;
+      --series-fra: #dc2f4a;
+      --blob-a: 0.3;
+      --lines-a: 0.2;
+    }
+
   * { box-sizing: border-box; }
+  html { background: var(--bg-1); }
   body {
-    margin: 0;
-    background: var(--surface-0);
+    margin: 0; min-height: 100vh;
     color: var(--text-primary);
-    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
-  /* La page occupe tout l'écran, quel que soit l'appareil :
-     1 colonne sur téléphone / petite fenêtre, grille 2×2 sur ordinateur et tablette en paysage.
-     Sur ordinateur, la hauteur des graphiques suit la hauteur de la fenêtre. */
-  main { max-width: 3200px; margin: 0 auto; padding: 20px clamp(16px, 2.5vw, 40px) 32px; }
-  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-    gap: 4px 24px; margin: 0 0 16px; }
-  header .controls { margin: 0; }
-  #charts { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
-  @media (min-width: 960px) { #charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
-  #charts > .status { grid-column: 1 / -1; }
-  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
+
+  /* ───────────── Arrière-plan animé : couleurs des 3 pays + courbes de prix + bulles ───────────── */
+  .scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+    background: radial-gradient(120% 90% at 10% 0%, var(--bg-2), var(--bg-1) 60%); }
+  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: var(--blob-a); will-change: transform; }
+  .blob.lu { width: 58vmax; height: 58vmax; left: -14vmax; top: -18vmax; background: var(--series-lu); animation: driftA 26s ease-in-out infinite alternate; }
+  .blob.be { width: 50vmax; height: 50vmax; right: -16vmax; top: 18vh; background: var(--series-be); animation: driftB 32s ease-in-out infinite alternate; }
+  .blob.fr { width: 54vmax; height: 54vmax; left: 18vw; bottom: -30vmax; background: var(--series-fr); animation: driftC 29s ease-in-out infinite alternate; }
+  @keyframes driftA { to { transform: translate(18vw, 14vh) scale(1.15); } }
+  @keyframes driftB { to { transform: translate(-22vw, 20vh) scale(0.9); } }
+  @keyframes driftC { to { transform: translate(14vw, -16vh) scale(1.1); } }
+  .ticker { position: absolute; left: 0; top: 0; width: 200vw; height: 100%; opacity: var(--lines-a);
+    animation: scroll 90s linear infinite; will-change: transform; }
+  .ticker path { fill: none; stroke-width: 1.5; }
+  @keyframes scroll { to { transform: translateX(-100vw); } }
+  .bubble { position: absolute; bottom: -40px; border-radius: 50%;
+    background: radial-gradient(circle at 32% 30%, rgba(255,255,255,.9), rgba(255,255,255,.18) 38%, rgba(255,255,255,.04) 70%);
+    border: 1px solid rgba(255,255,255,.35); opacity: 0; animation: rise linear infinite; will-change: transform, opacity; }
+  @keyframes rise {
+    0% { transform: translate(0, 0) scale(.6); opacity: 0; }
+    10% { opacity: .55; }
+    50% { transform: translate(var(--sway), -55vh) scale(1); }
+    90% { opacity: .35; }
+    100% { transform: translate(0, -112vh) scale(1.1); opacity: 0; }
+  }
+
+  /* ───────────── Mise en page : tout l'écran, quel que soit l'appareil ───────────── */
+  main { position: relative; z-index: 1; max-width: 3200px; margin: 0 auto;
+    padding: max(20px, env(safe-area-inset-top)) clamp(14px, 2.5vw, 40px) 28px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px; margin: 0 0 18px;
+    animation: rise-in .8s cubic-bezier(.2,.8,.2,1) both; }
+  h1 { font: 700 clamp(26px, 3.2vw, 36px)/1.1 -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    margin: 0 0 6px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+  h1 .title { background: linear-gradient(100deg, var(--text-primary) 0%, var(--text-primary) 40%, var(--series-lu) 55%, var(--series-fr) 70%, var(--text-primary) 85%);
+    background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: shine 9s ease-in-out infinite; }
+  @keyframes shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+  h1 .pump { display: inline-block; animation: bob 4s ease-in-out infinite; }
+  @keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-6deg); } }
   .sub { color: var(--text-secondary); font-size: 13px; margin: 0; }
-  .controls { display: flex; gap: 0; margin: 0 0 16px; background: var(--surface-1);
-    border: 1px solid var(--border); border-radius: 10px; padding: 3px; width: max-content; }
-  .controls button { appearance: none; border: 0; background: transparent; color: var(--text-secondary);
-    font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
-  .controls button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; }
-  .panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px;
-    padding: 14px 14px 10px; margin: 0; min-width: 0; }
-  .panel h2 { font-size: 16px; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; }
-  .panel h2 .best { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 6px; font-size: 13px; }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); }
-  .legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
-  .legend b { font-variant-numeric: tabular-nums; font-weight: 600; }
-  .legend .soon { color: var(--text-secondary); font-size: 12px; }
+
+  #charts { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+  @media (min-width: 960px) { #charts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; } }
+  #charts > .status { grid-column: 1 / -1; }
+
+  /* ───────────── Verre liquide ───────────── */
+  .glass {
+    position: relative;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(26px) saturate(185%);
+    backdrop-filter: blur(26px) saturate(185%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 var(--sheen), inset 0 -1px 0 var(--glass-edge);
+  }
+  /* reflet en haut à gauche, comme une goutte */
+  .glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(140deg, var(--sheen) 0%, transparent 28%, transparent 72%, rgba(255,255,255,.06) 100%);
+    opacity: .55; mix-blend-mode: soft-light; }
+  /* lumière qui suit la souris */
+  .glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.16), transparent 60%);
+    transition: opacity .4s; }
+  @media (hover: hover) { .glass:hover::after { opacity: 1; } }
+
+  .panel { border-radius: 26px; padding: 16px 16px 8px; min-width: 0;
+    animation: panel-in .9s cubic-bezier(.2,.85,.25,1) both; animation-delay: calc(var(--i, 0) * 110ms + 120ms);
+    transition: transform .5s cubic-bezier(.2,.8,.2,1), box-shadow .5s; }
+  @media (hover: hover) { .panel:hover { transform: translateY(-3px); } }
+  @keyframes panel-in { from { opacity: 0; transform: translateY(26px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes rise-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+
+  .panel h2 { font-size: 17px; margin: 0 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; letter-spacing: -0.01em; }
+  .best { font-size: 12px; font-weight: 600; color: var(--text-primary); padding: 3px 10px; border-radius: 999px;
+    background: linear-gradient(110deg, rgba(255,200,60,.22), rgba(255,200,60,.08) 40%, rgba(255,255,255,.35) 50%, rgba(255,200,60,.08) 60%, rgba(255,200,60,.2));
+    background-size: 250% 100%; border: 1px solid rgba(255,200,60,.4);
+    animation: pop .6s cubic-bezier(.34,1.56,.64,1) both, gleam 5s ease-in-out infinite 1.6s;
+    animation-delay: calc(var(--i, 0) * 110ms + 900ms), calc(var(--i, 0) * 300ms + 2s); }
+  @keyframes gleam { 0%, 70%, 100% { background-position: 100% 0; } 85% { background-position: 0 0; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 6px; font-size: 13px; }
+  .legend > span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px;
+    background: rgba(255,255,255,.1); border: 1px solid var(--glass-border);
+    animation: pop .55s cubic-bezier(.34,1.56,.64,1) both; animation-delay: calc(var(--i, 0) * 110ms + var(--j, 0) * 90ms + 400ms); }
+  .legend i, .tip i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  i.hollow { background: transparent; border: 2px dashed; }
+  .legend b { font-variant-numeric: tabular-nums; font-weight: 650; }
+  .legend .soon { color: var(--text-secondary); font-size: 11.5px; }
+
   .chart { position: relative; }
   .chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
   .axis text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .axis .today { font-weight: 600; }
   .grid line { stroke: var(--grid); stroke-width: 1; }
-  .tip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
-    border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font-size: 12px;
-    box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2; }
-  .tip .d { color: var(--text-secondary); margin-bottom: 2px; }
+  .anim .grid line { stroke-dasharray: 2000; stroke-dashoffset: 2000; animation: draw-grid 1.1s ease-out forwards; animation-delay: calc(var(--i, 0) * 110ms + 300ms); }
+  @keyframes draw-grid { to { stroke-dashoffset: 0; } }
+  .anim .axis text { animation: fade .7s ease-out both; animation-delay: calc(var(--i, 0) * 110ms + 450ms); }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+  .anim .line:not(.dashed) { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.6s cubic-bezier(.65,0,.35,1) forwards;
+    animation-delay: calc(var(--i, 0) * 110ms + var(--j, 0) * 180ms + 450ms); }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .area { opacity: 1; }
+  .anim .area { animation: fade 1.2s ease-out both; animation-delay: calc(var(--i, 0) * 110ms + var(--j, 0) * 180ms + 1300ms); }
+  .dot { transform-box: fill-box; transform-origin: center; }
+  .anim .dot { animation: pop .6s cubic-bezier(.34,1.56,.64,1) both; animation-delay: calc(var(--i, 0) * 110ms + var(--j, 0) * 180ms + 1850ms); }
+  .halo { transform-box: fill-box; transform-origin: center; fill: none; stroke-width: 2;
+    animation: halo 2.6s cubic-bezier(.2,.6,.3,1) infinite; animation-delay: calc(var(--j, 0) * 400ms + 2.4s); opacity: 0; }
+  @keyframes halo { 0% { transform: scale(.6); opacity: .7; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+
+  .cross { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0; transition: opacity .2s; }
+  .marker { transition: transform .14s ease-out, opacity .2s; opacity: 0; }
+  .marker circle { stroke-width: 2.5; }
+  .hover .cross, .hover .marker { opacity: 1; }
+
+  .tip { position: absolute; top: 8px; left: 0; pointer-events: none; z-index: 3; border-radius: 14px; padding: 8px 11px;
+    font-size: 12.5px; white-space: nowrap; background: var(--glass-strong);
+    opacity: 0; transform: translateY(4px) scale(.96); transition: opacity .18s, transform .25s cubic-bezier(.34,1.56,.64,1), left .14s ease-out; }
+  .tip.on { opacity: 1; transform: none; }
+  .tip .d { font-weight: 650; margin-bottom: 3px; text-transform: capitalize; }
   .tip .r { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-  .tip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  details { margin-top: 4px; font-size: 13px; }
-  summary { color: var(--text-secondary); cursor: pointer; padding: 4px 0; }
-  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 4px; }
-  th, td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--grid); }
+
+  details { margin-top: 2px; font-size: 13px; }
+  summary { color: var(--text-secondary); cursor: pointer; padding: 6px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "›"; display: inline-block; font-size: 16px; line-height: 1; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+  details[open] summary::before { transform: rotate(90deg); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+  th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--grid); }
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--text-secondary); font-weight: 500; }
-  .note { color: var(--text-secondary); font-size: 12px; margin-top: 18px; }
-  .status { color: var(--text-secondary); padding: 30px 0; text-align: center; }
+  details[open] tbody tr { animation: row-in .45s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes row-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  .up { color: #e5484d; } .down { color: #12a26b; }
+
+  /* ───────────── Sélecteur de période : capsule de verre avec bulle qui glisse ───────────── */
+  .controls { position: relative; display: flex; padding: 4px; border-radius: 999px; width: max-content; }
+  .controls .pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 0; border-radius: 999px; z-index: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,.55), rgba(255,255,255,.22));
+    border: 1px solid rgba(255,255,255,.7); box-shadow: 0 4px 14px rgba(20,40,90,.18), inset 0 1px 0 rgba(255,255,255,.9);
+    transition: transform .55s cubic-bezier(.34,1.45,.5,1), width .55s cubic-bezier(.34,1.45,.5,1); }
+  [data-theme="dark"] .controls .pill { background: linear-gradient(180deg, rgba(255,255,255,.24), rgba(255,255,255,.08)); border-color: rgba(255,255,255,.3);
+    box-shadow: 0 4px 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35); }
+  .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .controls.theme button { padding: 8px 12px; font-size: 15px; line-height: 1.2; }
+  @media (max-width: 430px) {
+    .tools { gap: 8px; }
+    .controls { padding: 3px; }
+    .controls .pill { top: 3px; bottom: 3px; }
+    .controls.period button { padding: 7px 11px; font-size: 13.5px; }
+    .controls.theme button { padding: 6px 7px; font-size: 13px; }
+  }
+  /* Changement de thème : la nouvelle couleur s'étend en cercle depuis le bouton. */
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-new(root) { animation: reveal .7s cubic-bezier(.4,0,.2,1); }
+  @keyframes reveal { from { clip-path: circle(0 at var(--tx, 90%) var(--ty, 5%)); } to { clip-path: circle(150vmax at var(--tx, 90%) var(--ty, 5%)); } }
+  .controls button { position: relative; z-index: 1; appearance: none; border: 0; background: transparent; color: var(--text-secondary);
+    font: inherit; font-size: 14px; font-weight: 550; padding: 8px 16px; border-radius: 999px; cursor: pointer; transition: color .3s, transform .2s; }
+  .controls button:active { transform: scale(.94); }
+  .controls button[aria-pressed="true"] { color: var(--text-primary); }
+
+  .note { display: inline-block; color: var(--text-secondary); font-size: 12px; margin-top: 18px; padding: 7px 14px; border-radius: 999px;
+    animation: rise-in .8s 1.2s cubic-bezier(.2,.8,.2,1) both; }
+  .note:empty { display: none; }
+  .status { color: var(--text-secondary); padding: 40px 0; text-align: center; }
+  .loading { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--grid);
+    border-top-color: var(--series-lu); animation: spin .9s linear infinite; vertical-align: middle; margin-right: 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Navigateurs sans flou de verre : fond plus opaque pour rester lisible. */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass { background: var(--glass-strong); }
+  }
+  /* Respect du réglage « Réduire les animations » de l'appareil. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .anim .line:not(.dashed), .anim .grid line { stroke-dasharray: none; stroke-dashoffset: 0; }
+    .bubble { display: none; }
+  }
 </style>
 </head>
 <body>
+<div class="scene" aria-hidden="true">
+  <div class="blob lu"></div><div class="blob be"></div><div class="blob fr"></div>
+  <svg class="ticker" id="ticker" viewBox="0 0 3200 900" preserveAspectRatio="none"></svg>
+  <div id="bubbles"></div>
+</div>
 <main>
   <header>
     <div>
-      <h1>⛽️ Évolution des prix</h1>
-      <p class="sub">🇱🇺 Luxembourg et 🇧🇪 Belgique : prix maximum officiels · 🇫🇷 France : prix typique hors autoroute</p>
+      <h1><span class="pump">⛽️</span><span class="title">Évolution des prix</span></h1>
+      <p class="sub">🇱🇺 Luxembourg et 🇧🇪 Belgique : prix maximum officiels · 🇫🇷 France : prix typique hors autoroute et sur autoroute 🛣️</p>
     </div>
-    <div class="controls" role="group" aria-label="Période affichée">
-      <button type="button" data-days="31">1 mois</button>
-      <button type="button" data-days="92">3 mois</button>
-      <button type="button" data-days="365">1 an</button>
+    <div class="tools">
+      <div class="controls glass period" role="group" aria-label="Période affichée">
+        <span class="pill" aria-hidden="true"></span>
+        <button type="button" data-days="31">1 mois</button>
+        <button type="button" data-days="92">3 mois</button>
+        <button type="button" data-days="365">1 an</button>
+      </div>
+      <div class="controls glass theme" role="group" aria-label="Thème">
+        <span class="pill" aria-hidden="true"></span>
+        <button type="button" data-theme="light" title="Thème clair" aria-label="Thème clair">☀️</button>
+        <button type="button" data-theme="auto" title="Automatique (comme l'appareil)" aria-label="Thème automatique">🌗</button>
+        <button type="button" data-theme="dark" title="Thème sombre" aria-label="Thème sombre">🌙</button>
+      </div>
     </div>
   </header>
-  <div id="charts"><p class="status">Chargement des prix…</p></div>
-  <p class="note" id="note"></p>
+  <div id="charts"><p class="status"><span class="loading"></span>Chargement des prix…</p></div>
+  <p class="note glass" id="note"></p>
 </main>
 <script>
 (function () {
@@ -124,8 +288,11 @@
   var COUNTRIES = [
     { key: "lu", flag: "🇱🇺", name: "Luxembourg", color: "var(--series-lu)" },
     { key: "be", flag: "🇧🇪", name: "Belgique", color: "var(--series-be)" },
-    { key: "fr", flag: "🇫🇷", name: "France", color: "var(--series-fr)" }
+    { key: "fr", flag: "🇫🇷", name: "France", color: "var(--series-fr)" },
+    // Prix France sur autoroute : rouge (couleurs vérifiées : distinctes de l'orange belge, daltoniens compris).
+    { key: "fr", suffix: "_a", flag: "🇫🇷🛣️", name: "France autoroute", color: "var(--series-fra)", noBest: true }
   ];
+  function sid(c, fuel) { return c.key + ":" + fuel.key + (c.suffix || ""); }
   var FUELS = [
     { key: "diesel", label: "🟡 Diesel" },
     { key: "sp95", label: "🟢 SP95" },
@@ -134,7 +301,42 @@
   ];
   var SOURCE_COUNTRY = { carbu_lu: "lu", petrol_lu: "lu", spf_be: "be", fr_stations: "fr", fr_fioul: "fr" };
   var DAY = 86400000;
+  var REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var HOVER = window.matchMedia && matchMedia("(hover: hover)").matches;
 
+  /* ───────────── Arrière-plan : courbes de prix en escalier qui défilent + bulles ───────────── */
+  (function scene() {
+    var svg = document.getElementById("ticker"), NSs = "http://www.w3.org/2000/svg";
+    var colors = ["var(--series-lu)", "var(--series-be)", "var(--series-fr)"];
+    var seed = 7;
+    function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+    for (var k = 0; k < 6; k++) {
+      // motif de 1600 unités répété 2 fois : la boucle de défilement est invisible
+      var y = 120 + k * 125, pts = [], x = 0;
+      while (x < 1600) { pts.push([x, y]); x += 60 + rnd() * 160; y = Math.max(60, Math.min(840, y + (rnd() - 0.5) * 120)); }
+      var d = "M0," + pts[0][1];
+      [0, 1600].forEach(function (off) {
+        pts.forEach(function (p, i) { if (i || off) d += "H" + (p[0] + off) + "V" + p[1]; });
+      });
+      d += "H3200V" + pts[0][1];
+      var p = document.createElementNS(NSs, "path");
+      p.setAttribute("d", d); p.setAttribute("stroke", colors[k % 3]);
+      p.setAttribute("vector-effect", "non-scaling-stroke");
+      svg.appendChild(p);
+    }
+    if (REDUCED) return;
+    var box = document.getElementById("bubbles"), n = window.innerWidth < 700 ? 9 : 16;
+    for (var i = 0; i < n; i++) {
+      var b = document.createElement("span"), s = 8 + rnd() * 30;
+      b.className = "bubble";
+      b.style.cssText = "left:" + (rnd() * 100).toFixed(1) + "vw;width:" + s.toFixed(0) + "px;height:" + s.toFixed(0) + "px;" +
+        "animation-duration:" + (16 + rnd() * 18).toFixed(1) + "s;animation-delay:-" + (rnd() * 30).toFixed(1) + "s;" +
+        "--sway:" + ((rnd() - 0.5) * 120).toFixed(0) + "px";
+      box.appendChild(b);
+    }
+  })();
+
+  /* ───────────── Données ───────────── */
   // Où lire les données : history.csv du dépôt (toujours à jour) + historique France reconstitué.
   function dataUrls() {
     var q = new URLSearchParams(location.search);
@@ -170,7 +372,7 @@
     var series = {}, start = {};
     rows.forEach(function (r) {
       var c = SOURCE_COUNTRY[r.source];
-      if (!c || !r.carburant || r.carburant.indexOf("_a") > 0) return;
+      if (!c || !r.carburant) return;
       var when = dayOf(r.valable_des || r.detecte_le);
       start[c] = Math.min(start[c] === undefined ? Infinity : start[c], when);
       var id = c + ":" + r.carburant;
@@ -213,16 +415,45 @@
     return ticks;
   }
 
-  function drawPanel(fuel, series, from, to, box) {
+  // Prix qui « défilent » jusqu'à leur valeur (au premier affichage).
+  function countUp(node, target, delay) {
+    if (REDUCED || !ANIMATE_NUMBERS) { node.textContent = fmtPrice(target); return; }
+    var start = null, from = target * 0.85, dur = 1100;
+    node.textContent = fmtPrice(from);
+    function step(ts) {
+      if (start === null) start = ts + delay;
+      var k = Math.max(0, Math.min(1, (ts - start) / dur));
+      var e = 1 - Math.pow(1 - k, 4);
+      node.textContent = fmtPrice(k >= 1 ? target : from + (target - from) * e);
+      if (k < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  // Lumière qui suit le pointeur sur les panneaux de verre.
+  function followLight(node) {
+    if (!HOVER) return;
+    node.addEventListener("pointermove", function (e) {
+      var r = node.getBoundingClientRect();
+      node.style.setProperty("--mx", (e.clientX - r.left) + "px");
+      node.style.setProperty("--my", (e.clientY - r.top) + "px");
+    });
+  }
+
+  var uid = 0;
+  function drawPanel(fuel, series, from, to, box, index, animate) {
     var panel = document.createElement("section");
-    panel.className = "panel";
+    panel.className = "panel glass" + (animate ? " anim" : "");
+    panel.style.setProperty("--i", index);
+    if (!animate) panel.style.animation = "none";
     box.appendChild(panel);
+    followLight(panel);
     var h2 = document.createElement("h2");
     h2.textContent = fuel.label;
     panel.appendChild(h2);
 
     var lines = COUNTRIES.map(function (c) {
-      var all = series[c.key + ":" + fuel.key] || [];
+      var all = series[sid(c, fuel)] || [];
       var pts = [], before = valueAt(all, from);
       if (before !== null) pts.push({ t: from, v: before });
       all.forEach(function (p) { if (p.t > from && p.t <= to) pts.push(p); });
@@ -230,25 +461,29 @@
       return { c: c, pts: pts, now: valueAt(all, to) };
     }).filter(function (l) { return l.pts.length; });
 
-    var current = lines.filter(function (l) { return l.now !== null; });
+    var current = lines.filter(function (l) { return l.now !== null && !l.c.noBest; });
     if (current.length > 1) {
       var best = current.reduce(function (a, b) { return trunc3(b.now) < trunc3(a.now) ? b : a; });
       var tag = document.createElement("span");
       tag.className = "best";
       tag.textContent = "🏆 moins cher : " + best.c.name;
+      if (!animate) tag.style.animation = "gleam 5s ease-in-out infinite";
       h2.appendChild(tag);
     }
 
     var legend = document.createElement("div");
     legend.className = "legend";
-    lines.forEach(function (l) {
+    lines.forEach(function (l, j) {
       var s = document.createElement("span");
-      var all = series[l.c.key + ":" + fuel.key] || [];
+      s.style.setProperty("--j", j);
+      if (!animate) s.style.animation = "none";
+      var all = series[sid(l.c, fuel)] || [];
       var last = all.length ? all[all.length - 1] : null;
-      s.innerHTML = '<i style="background:' + l.c.color + '"></i>' + l.c.flag + " " + l.c.name +
-        (l.now !== null ? " <b>" + fmtPrice(l.now) + "</b>" : "") +
+      s.innerHTML = (l.c.dash ? '<i class="hollow" style="border-color:' + l.c.color + '"></i>' : '<i style="background:' + l.c.color + '"></i>') + l.c.flag + " " + l.c.name +
+        (l.now !== null ? " <b></b>" : "") +
         (last && last.t > TODAY ? ' <span class="soon">dès le ' + fmtDay(last.t) + "</span>" : "");
       legend.appendChild(s);
+      if (l.now !== null) countUp(s.querySelector("b"), l.now, index * 110 + j * 90 + 400);
     });
     panel.appendChild(legend);
 
@@ -267,7 +502,8 @@
     // Dessin à la taille réelle de l'écran : textes lisibles sur téléphone comme sur ordinateur.
     var W = Math.max(280, Math.round(wrap.clientWidth || 700));
     var H = CHART_H || Math.round(Math.max(190, Math.min(W > 600 ? 340 : 260, W * 0.42)));
-    var L = 40, R = 10, T = 10, B = 26;
+    panel.dataset.h = H;
+    var L = 40, R = 12, T = 12, B = 26;
     var vals = [];
     lines.forEach(function (l) { l.pts.forEach(function (p) { vals.push(p.v); }); });
     var vmin = Math.min.apply(null, vals), vmax = Math.max.apply(null, vals);
@@ -279,6 +515,7 @@
 
     var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
       "aria-label": fuel.label.replace(/^\S+\s/, "") + " : évolution des prix par pays" }, wrap);
+    var defs = el("defs", {}, svg);
     var grid = el("g", { "class": "grid" }, svg), axis = el("g", { "class": "axis" }, svg);
     yt.forEach(function (v) {
       el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v) }, grid);
@@ -293,25 +530,48 @@
     }
 
     if (to > TODAY) { // repère « aujourd'hui » quand des prix sont déjà annoncés pour demain
-      el("line", { x1: X(TODAY), x2: X(TODAY), y1: T, y2: H - B, stroke: "var(--border)", "stroke-width": 1 }, svg);
-      el("text", { x: X(TODAY) - 4, y: T + 10, "text-anchor": "end", "class": "today" }, axis).textContent = "aujourd'hui";
+      el("line", { x1: X(TODAY), x2: X(TODAY), y1: T, y2: H - B, stroke: "var(--text-secondary)", "stroke-width": 1, "stroke-dasharray": "2 3", opacity: 0.6 }, svg);
+      el("text", { x: X(TODAY) - 5, y: H - B - 6, "text-anchor": "end", "class": "today" }, axis).textContent = "aujourd'hui";
     }
-    lines.forEach(function (l) {
+
+    // Dégradé sous chaque courbe, puis la courbe (tracée progressivement), puis le point du prix actuel.
+    var areas = el("g", {}, svg), paths = el("g", {}, svg), dots = el("g", {}, svg);
+    lines.forEach(function (l, j) {
       var d = "";
       l.pts.forEach(function (p, i) {
         d += (i ? "H" + X(p.t).toFixed(1) + "V" : "M" + X(p.t).toFixed(1) + ",") + Y(p.v).toFixed(1);
       });
-      el("path", { d: d, fill: "none", stroke: l.c.color, "stroke-width": 2,
-        "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, svg);
+      var gid = "g" + (++uid);
+      var lg = el("linearGradient", { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+      el("stop", { offset: "0%", "stop-color": l.c.color, "stop-opacity": 0.09 }, lg);
+      el("stop", { offset: "100%", "stop-color": l.c.color, "stop-opacity": 0 }, lg);
       var last = l.pts[l.pts.length - 1];
-      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, fill: l.c.color, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+      if (l.c.dash) {
+        // Pointillés : révélés le long de la courbe par un masque qui se trace comme les autres lignes.
+        var mid = "m" + (++uid);
+        var mask = el("mask", { id: mid, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: H }, defs);
+        el("path", { d: d, stroke: "#fff", "stroke-width": 8, pathLength: 1, "class": "line", style: "--j:" + j }, mask);
+        el("path", { d: d, stroke: l.c.color, "stroke-dasharray": l.c.dash, "class": "line dashed", mask: "url(#" + mid + ")" }, paths);
+        el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, fill: "var(--bg-1)", stroke: l.c.color, "stroke-width": 2.25, "class": "dot", style: "--j:" + j }, dots);
+        return;
+      }
+      el("path", { d: d + "V" + (H - B) + "H" + X(l.pts[0].t).toFixed(1) + "Z", fill: "url(#" + gid + ")", "class": "area", style: "--j:" + j }, areas);
+      el("path", { d: d, stroke: l.c.color, pathLength: 1, "class": "line", style: "--j:" + j }, paths);
+      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, stroke: l.c.color, "class": "halo", style: "--j:" + j }, dots);
+      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4.5, fill: l.c.color, stroke: "rgba(255,255,255,.9)", "stroke-width": 2, "class": "dot", style: "--j:" + j }, dots);
     });
 
-    // Survol / toucher : ligne verticale + prix des 3 pays ce jour-là.
-    var cross = el("line", { y1: T, y2: H - B, stroke: "var(--text-secondary)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }, svg);
+    // Survol / toucher : ligne verticale, un point sur chaque courbe et une bulle de verre avec les prix du jour.
+    var hover = el("g", {}, svg);
+    var cross = el("line", { y1: T, y2: H - B, "class": "cross" }, hover);
+    var markers = lines.map(function (l) {
+      var g = el("g", { "class": "marker" }, hover);
+      el("circle", l.c.dash ? { r: 5, fill: "var(--bg-1)", stroke: l.c.color } : { r: 5, fill: l.c.color, stroke: "rgba(255,255,255,.95)" }, g);
+      return g;
+    });
     var hit = el("rect", { x: L, y: 0, width: W - L - R, height: H, fill: "transparent" }, svg);
     var tip = document.createElement("div");
-    tip.className = "tip";
+    tip.className = "tip glass";
     wrap.appendChild(tip);
     function show(evt) {
       var box = svg.getBoundingClientRect();
@@ -320,20 +580,24 @@
       t = Math.round(t / DAY) * DAY;
       var dayStart = new Date(t); dayStart.setHours(0, 0, 0, 0); t = dayStart.getTime();
       var x = X(t);
-      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x);
       var html = '<div class="d">' + fmtDayLong(t) + "</div>";
-      lines.forEach(function (l) {
-        var v = valueAt(series[l.c.key + ":" + fuel.key], t);
-        if (v !== null) html += '<div class="r"><i style="background:' + l.c.color + '"></i>' + l.c.flag + " " + fmtPrice(v) + "</div>";
+      lines.forEach(function (l, j) {
+        var v = valueAt(series[sid(l.c, fuel)], t);
+        if (v !== null) {
+          html += '<div class="r">' + (l.c.dash ? '<i class="hollow" style="border-color:' + l.c.color + '"></i>' : '<i style="background:' + l.c.color + '"></i>') + l.c.flag + " " + fmtPrice(v) + "</div>";
+          markers[j].style.transform = "translate(" + x + "px," + Y(v) + "px)";
+          markers[j].style.display = "";
+        } else markers[j].style.display = "none";
       });
+      svg.classList.add("hover");
       tip.innerHTML = html;
-      tip.style.display = "block";
-      var left = x * box.width / W + 12;
-      if (left + tip.offsetWidth > box.width) left = x * box.width / W - tip.offsetWidth - 12;
+      tip.classList.add("on");
+      var left = x * box.width / W + 14;
+      if (left + tip.offsetWidth > box.width) left = x * box.width / W - tip.offsetWidth - 14;
       tip.style.left = Math.max(0, left) + "px";
-      tip.style.top = "8px";
     }
-    function hide() { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; }
+    function hide() { svg.classList.remove("hover"); tip.classList.remove("on"); }
     // Souris : suit le curseur. Doigt : l'info reste affichée jusqu'au toucher suivant.
     hit.addEventListener("pointermove", show);
     hit.addEventListener("pointerdown", show);
@@ -344,13 +608,13 @@
     var rowsHtml = "";
     var changes = [];
     COUNTRIES.forEach(function (c) {
-      (series[c.key + ":" + fuel.key] || []).forEach(function (p, i, arr) {
+      (series[sid(c, fuel)] || []).forEach(function (p, i, arr) {
         if (i && p.t > from && p.t <= to) changes.push({ t: p.t, c: c, v: p.v, d: p.v - arr[i - 1].v });
       });
     });
-    changes.sort(function (a, b) { return b.t - a.t; }).forEach(function (ch) {
-      rowsHtml += "<tr><td>" + fmtDay(ch.t) + "</td><td>" + ch.c.flag + "</td><td>" + fmtPrice(ch.v) +
-        "</td><td>" + (ch.d > 0 ? "+" : "−") + Math.abs(ch.d).toFixed(3) + "</td></tr>";
+    changes.sort(function (a, b) { return b.t - a.t; }).forEach(function (ch, k) {
+      rowsHtml += '<tr style="animation-delay:' + Math.min(k, 12) * 35 + 'ms"><td>' + fmtDay(ch.t) + "</td><td>" + ch.c.flag + "</td><td>" + fmtPrice(ch.v) +
+        '</td><td class="' + (ch.d > 0 ? "up" : "down") + '">' + (ch.d > 0 ? "▲ +" : "▼ −") + Math.abs(ch.d).toFixed(3) + "</td></tr>";
     });
     det.innerHTML = "<summary>Voir les changements en tableau</summary>" +
       (rowsHtml ? "<table><thead><tr><th>Date</th><th>Pays</th><th>Prix</th><th>Écart</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>"
@@ -359,7 +623,7 @@
     return panel;
   }
 
-  var SERIES = null, CURRENT_DAYS = null, LAST_DAY = 0, TODAY = 0, CHART_H = 0;
+  var SERIES = null, CURRENT_DAYS = null, LAST_DAY = 0, TODAY = 0, CHART_H = 0, ANIMATE_NUMBERS = true;
   var resizeTimer = null, lastWidth = window.innerWidth, lastHeight = window.innerHeight;
   function columns() {
     return getComputedStyle(document.getElementById("charts")).gridTemplateColumns.split(" ").length;
@@ -372,7 +636,7 @@
     if (window.innerWidth === lastWidth && !heightMatters) return;
     lastWidth = window.innerWidth; lastHeight = window.innerHeight;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { render(CURRENT_DAYS); }, 150);
+    resizeTimer = setTimeout(function () { render(CURRENT_DAYS, false); }, 150);
   });
   // Plusieurs colonnes : hauteur des graphiques calculée pour que la grille remplisse la fenêtre
   // (2×2 visible d'un coup sur un Mac), sans descendre sous 180 px ni devenir trop étirée.
@@ -381,20 +645,33 @@
     if (cols < 2) return 0;
     var panels = box.querySelectorAll(".panel"), chrome = 0, minW = Infinity;
     panels.forEach(function (p) {
-      var svg = p.querySelector("svg");
-      if (!svg) return;
-      chrome = Math.max(chrome, p.offsetHeight - svg.getBoundingClientRect().height);
-      minW = Math.min(minW, svg.getBoundingClientRect().width);
+      var wrap = p.querySelector(".chart");
+      if (!p.dataset.h || !wrap) return;
+      chrome = Math.max(chrome, p.offsetHeight - (+p.dataset.h));
+      minW = Math.min(minW, wrap.clientWidth);
     });
     if (!chrome || minW === Infinity) return 0;
     var rows = Math.ceil(panels.length / cols);
     var gap = parseFloat(getComputedStyle(box).rowGap) || 16;
     var top = box.getBoundingClientRect().top + window.scrollY;
-    var avail = window.innerHeight - top - 72;            // 72 : note et marge du bas
+    var avail = window.innerHeight - top - 76;            // 76 : note et marge du bas
     var h = (avail - (rows - 1) * gap) / rows - chrome;
     return Math.round(Math.max(180, Math.min(h, minW * 0.7, 620)));
   }
-  function render(days) {
+
+  // Bulle de verre du sélecteur : glisse sous le bouton choisi.
+  function movePill(animate, group) {
+    group = group || document.querySelector(".period");
+    var on = group.querySelector('button[aria-pressed="true"]');
+    var pill = group.querySelector(".pill");
+    if (!on || !pill) return;
+    if (!animate) pill.style.transition = "none";
+    pill.style.width = on.offsetWidth + "px";
+    pill.style.transform = "translateX(" + (on.offsetLeft - pill.offsetLeft) + "px)";
+    if (!animate) { pill.offsetWidth; pill.style.transition = ""; }
+  }
+
+  function render(days, animate) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     // Les prix sont souvent annoncés la veille (Belgique « dès demain ») : le graphique
     // va jusqu'au dernier prix annoncé, au plus 7 jours après aujourd'hui.
@@ -402,25 +679,62 @@
     var from = today.getTime() - Math.min(days, MAX_DAYS) * DAY;
     TODAY = today.getTime();
     var box = document.getElementById("charts");
+    var firstPaint = CURRENT_DAYS === null;
     box.innerHTML = "";
     CHART_H = 0;
-    FUELS.forEach(function (f) { drawPanel(f, SERIES, from, to, box); });
+    ANIMATE_NUMBERS = false;
+    FUELS.forEach(function (f, i) { drawPanel(f, SERIES, from, to, box, i, false); });
     var fitted = fitHeight(box);
-    if (fitted) {
-      CHART_H = fitted;
-      box.innerHTML = "";
-      FUELS.forEach(function (f) { drawPanel(f, SERIES, from, to, box); });
-    }
+    CHART_H = fitted;
+    box.innerHTML = "";
+    ANIMATE_NUMBERS = animate && firstPaint;
+    FUELS.forEach(function (f, i) { drawPanel(f, SERIES, from, to, box, i, animate); });
     CURRENT_DAYS = days;
-    document.querySelectorAll(".controls button").forEach(function (b) {
+    document.querySelectorAll(".period button").forEach(function (b) {
       b.setAttribute("aria-pressed", String(+b.dataset.days === days));
     });
+    movePill(!firstPaint);
     try { localStorage.setItem("periode", String(days)); } catch (e) {}
   }
 
-  document.querySelectorAll(".controls button").forEach(function (b) {
-    b.addEventListener("click", function () { render(+b.dataset.days); });
+  document.querySelectorAll(".period button").forEach(function (b) {
+    b.addEventListener("click", function () { if (SERIES && +b.dataset.days !== CURRENT_DAYS) render(+b.dataset.days, true); });
   });
+  document.querySelectorAll(".controls").forEach(followLight);
+
+  /* ───────────── Thème : clair, sombre ou automatique (comme l'appareil), mémorisé ───────────── */
+  var themeGroup = document.querySelector(".theme");
+  var darkQuery = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function themePref() { return document.documentElement.getAttribute("data-theme-pref") || "auto"; }
+  function applyTheme(pref, fromBtn) {
+    var dark = pref === "dark" || (pref === "auto" && darkQuery && darkQuery.matches);
+    var root = document.documentElement;
+    function swap() {
+      root.setAttribute("data-theme", dark ? "dark" : "light");
+      root.setAttribute("data-theme-pref", pref);
+      document.getElementById("theme-color").setAttribute("content", dark ? "#0b1022" : "#e9eef6");
+    }
+    var changes = root.getAttribute("data-theme") !== (dark ? "dark" : "light");
+    if (fromBtn && changes && document.startViewTransition && !REDUCED) {
+      var r = fromBtn.getBoundingClientRect();
+      root.style.setProperty("--tx", (r.left + r.width / 2) + "px");
+      root.style.setProperty("--ty", (r.top + r.height / 2) + "px");
+      document.startViewTransition(swap);
+    } else swap();
+    themeGroup.querySelectorAll("button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.theme === pref));
+    });
+    movePill(!!fromBtn, themeGroup);
+    try { localStorage.setItem("theme", pref); } catch (e) {}
+  }
+  themeGroup.querySelectorAll("button").forEach(function (b) {
+    b.addEventListener("click", function () { applyTheme(b.dataset.theme, b); });
+  });
+  if (darkQuery) {
+    var onSystem = function () { if (themePref() === "auto") applyTheme("auto"); };
+    if (darkQuery.addEventListener) darkQuery.addEventListener("change", onSystem); else darkQuery.addListener(onSystem);
+  }
+  applyTheme(themePref());
 
   var urls = dataUrls();
   Promise.all(urls.map(function (u, i) {
@@ -441,9 +755,9 @@
     });
     var saved = DEFAULT_DAYS;
     try { saved = +localStorage.getItem("periode") || DEFAULT_DAYS; } catch (e) {}
-    render([31, 92, 365].indexOf(saved) >= 0 ? saved : DEFAULT_DAYS);
+    render([31, 92, 365].indexOf(saved) >= 0 ? saved : DEFAULT_DAYS, true);
     document.getElementById("note").textContent =
-      "Données mises à jour automatiquement à chaque changement de prix. Graphiques limités à 1 an.";
+      "Données mises à jour automatiquement à chaque changement de prix · Graphiques limités à 1 an";
   }).catch(function () {
     document.getElementById("charts").innerHTML = '<p class="status">Impossible de charger les prix pour le moment. Réessaie dans quelques minutes.</p>';
   });
