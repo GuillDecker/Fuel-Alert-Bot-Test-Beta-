@@ -1,0 +1,42 @@
+name: Page des graphiques
+
+# Publie le dossier docs/ (la page des graphiques) sur GitHub Pages.
+# Ne tourne que quand la page elle-même change : les sauvegardes de prix
+# toutes les 5 minutes ne la déclenchent pas (la page lit history.csv en direct).
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Configurer GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Préparer la page
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Publier
+        id: deployment
+        uses: actions/deploy-pages@v4

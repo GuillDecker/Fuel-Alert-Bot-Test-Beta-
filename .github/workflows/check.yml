@@ -26,7 +26,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 360   # maximum autorisé par GitHub (6 h)
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -85,12 +85,49 @@ jobs:
           next=$(( (now / 300 + 1) * 300 ))
           echo "Run suivant à $(TZ=Europe/Luxembourg date -d "@$next" '+%H:%M:%S'), dans $(( next - now )) s."
           sleep $(( next - now ))
-          for attempt in 1 2 3; do
+
+          # GitHub refuse parfois de lancer un run (erreur 500 de son côté).
+          # On réessaie toutes les minutes pendant 5h30 (un run GitHub dure 6 h maximum).
+          # Alerte après 15 min d'échec, message « Résolu » dès que ça repart.
+          start=$(date +%s)
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          deadline=$(( start + 19800 ))
+          alerted=0
+          attempt=1
+          while true; do
             if gh workflow run check.yml --ref "$GITHUB_REF_NAME"; then
-              echo "Run suivant lancé."
+              echo "Run suivant lancé (tentative $attempt)."
+              launched=1
+            else
+              # GitHub peut répondre « erreur » tout en ayant créé le run :
+              # on vérifie avant de réessayer, pour ne jamais lancer deux chaînes.
+              created=$(gh run list --workflow check.yml --limit 10 --json databaseId,createdAt \
+                --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and .createdAt >= \"$since\")] | length" \
+                2>/dev/null || echo 0)
+              if [ "${created:-0}" -gt 0 ]; then
+                echo "Le run suivant existe déjà (créé malgré l'erreur de GitHub)."
+                launched=1
+              else
+                launched=0
+              fi
+            fi
+            if [ "$launched" = 1 ]; then
+              if [ "$alerted" = 1 ]; then
+                python bot.py --chain-resolved $(( ($(date +%s) - start) / 60 ))
+              fi
               exit 0
             fi
-            sleep 10
+            elapsed=$(( $(date +%s) - start ))
+            if [ "$alerted" = 0 ] && [ "$elapsed" -ge 900 ]; then
+              python bot.py --chain-error
+              alerted=1
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              break
+            fi
+            attempt=$(( attempt + 1 ))
+            sleep 60
           done
-          python bot.py --chain-error
+          echo "Échec après $attempt tentatives (5h30)."
+          python bot.py --chain-giveup
           exit 1
