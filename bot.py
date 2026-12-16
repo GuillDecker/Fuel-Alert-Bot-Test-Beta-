@@ -56,6 +56,10 @@ HEADERS = {
 REQUEST_TIMEOUT = (10, 20)   # (connexion, lecture) en secondes
 REQUEST_ATTEMPTS = 2
 RETRY_DELAY = 5
+# Sécurité : taille maximale acceptée pour une réponse de site (protège contre une réponse
+# géante ou piégée si une source était piratée).
+MAX_DOWNLOAD = 150 * 1024 * 1024  # large : l'export France complet (sans filtre) peut peser plusieurs dizaines de Mo
+MAX_XLSX_UNZIPPED = 50 * 1024 * 1024
 
 PRICE_MIN = Decimal("0.50")  # garde-fou anti-erreur de lecture
 PRICE_MAX = Decimal("10.50")
@@ -129,8 +133,43 @@ def now_local():
     return datetime.now(TZ)
 
 
+# ─── Secrets : jamais visibles dans les journaux publics ni dans le cache public ───
+# GitHub ne masque que la valeur exacte d'un secret (ex. l'adresse ntfy complète). Un message
+# d'erreur qui ne contient que le nom du canal (« url: /mon-canal ») passerait en clair :
+# on retire donc aussi chaque morceau sensible, partout où le bot écrit quelque chose.
+def _secret_parts():
+    parts = set()
+    for value in (os.environ.get("NTFY_URL", ""), os.environ.get("NTFY_ALERT_URL", ""),
+                  os.environ.get("MAIL_ADDRESS", ""), os.environ.get("MAIL_APP_PASSWORD", "")):
+        value = value.strip()
+        if len(value) < 6:
+            continue
+        parts.add(value)
+        parts.add(value.replace(" ", ""))
+        m = re.match(r"^https?://([^/]+)/+([^/?#]+)", value)
+        if m:
+            parts.add(m.group(2))               # nom du canal seul
+            parts.add(f"{m.group(1)}/{m.group(2)}")
+        if "@" in value and value.split("@")[0].lower() not in os.environ.get("GITHUB_REPOSITORY", "").lower():
+            parts.add(value.split("@")[0])      # identifiant du mail
+    return sorted((p for p in parts if len(p) >= 6), key=len, reverse=True)
+
+
+_SECRET_PARTS = _secret_parts()
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    for _part in _SECRET_PARTS:
+        print(f"::add-mask::{_part}", flush=True)  # masqués aussi par GitHub dans tout le journal
+
+
+def redact(text):
+    text = str(text)
+    for part in _SECRET_PARTS:
+        text = text.replace(part, "***")
+    return text
+
+
 def log(msg):
-    print(f"[{now_local():%H:%M:%S}] {msg}", flush=True)
+    print(redact(f"[{now_local():%H:%M:%S}] {msg}"), flush=True)
 
 
 PRICE_RE = re.compile(r"(\d+)[.,](\d+)")
@@ -195,18 +234,34 @@ def own_rows(table):
 
 
 # ─── Récupération ───────────────────────────────────────────────────
+def read_limited(r):
+    """Lit la réponse en refusant tout ce qui dépasse MAX_DOWNLOAD (jamais tout en mémoire d'un coup)."""
+    with r:
+        declared = r.headers.get("Content-Length")
+        if declared and declared.isdigit() and int(declared) > MAX_DOWNLOAD:
+            raise SourceError(f"Réponse refusée : trop volumineuse ({int(declared) // 1048576} Mo annoncés)")
+        chunks, total = [], 0
+        for chunk in r.iter_content(chunk_size=65536):
+            total += len(chunk)
+            if total > MAX_DOWNLOAD:
+                raise SourceError("Réponse refusée : trop volumineuse")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+
 def fetch(url, timeout=REQUEST_TIMEOUT, params=None):
     last_error = None
     for attempt in range(1, REQUEST_ATTEMPTS + 1):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout, params=params)
+            r = requests.get(url, headers=HEADERS, timeout=timeout, params=params, stream=True)
             if r.status_code == 400 and params:
                 # Paramètre refusé par l'API : on retente sans filtre plutôt que d'échouer.
                 log(f"  ⚠️ Paramètres refusés par {url} — nouvelle tentative sans filtre.")
+                r.close()
                 params = None
-                r = requests.get(url, headers=HEADERS, timeout=timeout)
+                r = requests.get(url, headers=HEADERS, timeout=timeout, stream=True)
             r.raise_for_status()
-            return r.content
+            return read_limited(r)
         except requests.RequestException as e:
             last_error = e
             log(f"  ⏳ Tentative {attempt}/{REQUEST_ATTEMPTS} échouée sur {url} : {e}")
@@ -386,7 +441,17 @@ def parse_fr_stations(raw):
 def parse_fr_fioul(raw):
     """Bulletin pétrolier hebdomadaire de la Commission européenne (prix avec taxes) :
     ligne « France », colonne « Gas oil de chauffage », date du relevé en tête de fichier."""
+    import zipfile
     from openpyxl import load_workbook
+    # Sécurité : un fichier Excel est une archive ZIP. On vérifie sa taille une fois décompressé
+    # avant de l'ouvrir (protège contre une « bombe » de décompression), et openpyxl lit le XML
+    # via defusedxml (protège contre les pièges XML).
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            if sum(i.file_size for i in z.infolist()) > MAX_XLSX_UNZIPPED:
+                raise SourceError("Fichier du Bulletin pétrolier refusé : trop volumineux une fois décompressé")
+    except zipfile.BadZipFile as e:
+        raise SourceError(f"Fichier du Bulletin pétrolier illisible : {e!r}")
     try:
         workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
     except Exception as e:
@@ -505,7 +570,7 @@ def load_cache():
 
 def save_cache(cache):
     tmp = CACHE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cache, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+    tmp.write_text(redact(json.dumps(cache, indent=2, ensure_ascii=False, sort_keys=True)) + "\n",
                    encoding="utf-8")
     os.replace(tmp, CACHE_FILE)
 
