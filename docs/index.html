@@ -135,7 +135,9 @@
   .panel { border-radius: 26px; padding: 16px 16px 8px; min-width: 0;
     animation: panel-in .9s cubic-bezier(.2,.85,.25,1) both; animation-delay: calc(var(--i, 0) * 110ms + 120ms);
     transition: transform .5s cubic-bezier(.2,.8,.2,1), box-shadow .5s; }
-  @media (hover: hover) { .panel:hover { transform: translateY(-3px); } }
+  @media (hover: hover) { .panel:hover { transform: perspective(1400px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px); } }
+  /* Panneaux pas encore visibles (téléphone) : leurs animations attendent qu'on fasse défiler jusqu'à eux. */
+  .panel.wait, .panel.wait *, .panel.wait *::before, .panel.wait *::after { animation-play-state: paused !important; }
   @keyframes panel-in { from { opacity: 0; transform: translateY(26px) scale(.97); } to { opacity: 1; transform: none; } }
   @keyframes rise-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
 
@@ -191,17 +193,60 @@
   .tip .d { font-weight: 650; margin-bottom: 3px; text-transform: capitalize; }
   .tip .r { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 
-  details { margin-top: 2px; font-size: 13px; }
-  summary { color: var(--text-secondary); cursor: pointer; padding: 6px 0; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
-  summary::-webkit-details-marker { display: none; }
-  summary::before { content: "›"; display: inline-block; font-size: 16px; line-height: 1; transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
-  details[open] summary::before { transform: rotate(90deg); }
+  /* Tableau des changements : tiroir qui s'ouvre et se referme en douceur. */
+  .changes { margin-top: 2px; font-size: 13px; }
+  .chg-btn { position: relative; overflow: hidden; appearance: none; border: 0; background: transparent; font: inherit; font-size: 13px;
+    color: var(--text-secondary); cursor: pointer; padding: 6px 10px 6px 6px; margin-left: -6px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 6px; transition: color .25s, background .25s, transform .2s; }
+  .chg-btn:hover { color: var(--text-primary); background: rgba(255,255,255,.14); }
+  .chg-btn:active { transform: scale(.96); }
+  .chg-btn .chev { display: inline-block; font-size: 16px; line-height: 1; transition: transform .45s cubic-bezier(.34,1.56,.64,1); }
+  .chg-btn[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .chg-btn .lbl { display: inline-block; }
+  .chg-btn .lbl.swap { animation: swap .35s cubic-bezier(.2,.8,.2,1); }
+  @keyframes swap { from { opacity: 0; transform: translateY(6px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+  .chg-btn .count { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,.18); border: 1px solid var(--glass-border); }
+  .drawer { height: 0; overflow: hidden; opacity: 0; transition: height .6s cubic-bezier(.2,.85,.25,1), opacity .45s ease; }
+  .drawer.open { opacity: 1; }
+  .tbl-wrap { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; margin: 2px 0 8px; border-radius: 14px;
+    -webkit-mask-image: linear-gradient(180deg, #000 85%, transparent); mask-image: linear-gradient(180deg, #000 85%, transparent); }
+  .tbl-wrap::-webkit-scrollbar { width: 6px; } .tbl-wrap::-webkit-scrollbar-thumb { background: var(--grid); border-radius: 3px; }
+  thead th { position: sticky; top: 0; background: var(--glass-strong); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); z-index: 1; }
+  tbody tr { opacity: 0; transform: translateY(10px) scale(.98); transition: opacity .45s ease, transform .5s cubic-bezier(.2,.85,.25,1), background .2s; }
+  tbody tr.r-in { opacity: 1; transform: none; }
+  tbody tr:hover { background: rgba(255,255,255,.14); }
+  tbody td:first-child { border-radius: 8px 0 0 8px; } tbody td:last-child { border-radius: 0 8px 8px 0; }
+
+  /* Mise en avant d'un pays : survol ou toucher de sa pastille. */
+  .ser { transition: opacity .35s ease, filter .35s ease; }
+  .ser.dim:not(.marker), .hover .marker.dim { opacity: .12; }
+  .ser.hi .line { stroke-width: 3.4; }
+  .ser.hi { filter: drop-shadow(0 0 5px var(--c)); }
+  .legend > span { position: relative; overflow: hidden; cursor: pointer; transition: transform .35s cubic-bezier(.34,1.56,.64,1), opacity .3s, box-shadow .3s, background .3s; }
+  .legend > span:hover, .legend > span.on { transform: translateY(-2px) scale(1.04); box-shadow: 0 6px 18px rgba(20,40,90,.18); background: rgba(255,255,255,.22); }
+  .legend.focus > span:not(.on) { opacity: .45; }
+
+  /* Effet d'appui : onde qui part du doigt / du clic. */
+  .ripple { position: absolute; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, rgba(255,255,255,.55), rgba(255,255,255,0) 70%); }
+
+  /* Bouton flottant « remonter » */
+  .to-top { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 5;
+    width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; overflow: hidden;
+    color: var(--text-primary); font-size: 20px; border: 1px solid var(--glass-border);
+    opacity: 0; transform: translateY(30px) scale(.6); pointer-events: none;
+    transition: opacity .35s, transform .55s cubic-bezier(.34,1.56,.64,1); }
+  .to-top.show { opacity: 1; transform: none; pointer-events: auto; }
+  .to-top:active { transform: scale(.9); }
+  .blob { translate: 0 calc(var(--sy, 0) * -0.12px); }
+  .ticker { translate: 0 calc(var(--sy, 0) * -0.05px); }
+  .theme button.spin { animation: spin-pop .6s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes spin-pop { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(200deg) scale(1.3); } 100% { transform: rotate(360deg) scale(1); } }
+  .hover .marker circle { animation: pop .3s cubic-bezier(.34,1.56,.64,1); }
+  .cross { transition: opacity .2s, transform .14s ease-out; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
   th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--grid); }
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--text-secondary); font-weight: 500; }
-  details[open] tbody tr { animation: row-in .45s cubic-bezier(.2,.8,.2,1) both; }
-  @keyframes row-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
   .up { color: #e5484d; } .down { color: #12a26b; }
 
   /* ───────────── Sélecteur de période : capsule de verre avec bulle qui glisse ───────────── */
@@ -247,6 +292,8 @@
     *, *::before, *::after { animation: none !important; transition: none !important; }
     .anim .line:not(.dashed), .anim .grid line { stroke-dasharray: none; stroke-dashoffset: 0; }
     .bubble { display: none; }
+    tbody tr { opacity: 1; transform: none; }
+    .drawer { transition: none; }
   }
 </style>
 </head>
@@ -280,6 +327,7 @@
   <div id="charts"><p class="status"><span class="loading"></span>Chargement des prix…</p></div>
   <p class="note glass" id="note"></p>
 </main>
+<button type="button" class="to-top glass" id="toTop" aria-label="Revenir en haut">↑</button>
 <script>
 (function () {
   "use strict";
@@ -416,7 +464,7 @@
   }
 
   // Prix qui « défilent » jusqu'à leur valeur (au premier affichage).
-  function countUp(node, target, delay) {
+  function countUp(node, target, delay, panel) {
     if (REDUCED || !ANIMATE_NUMBERS) { node.textContent = fmtPrice(target); return; }
     var start = null, from = target * 0.85, dur = 1100;
     node.textContent = fmtPrice(from);
@@ -427,17 +475,50 @@
       node.textContent = fmtPrice(k >= 1 ? target : from + (target - from) * e);
       if (k < 1) requestAnimationFrame(step);
     }
-    requestAnimationFrame(step);
+    onReveal(panel, function () { requestAnimationFrame(step); });
+  }
+
+  // Apparition au défilement : un panneau s'anime quand il arrive à l'écran (utile sur téléphone).
+  var revealIO = "IntersectionObserver" in window ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) { revealIO.unobserve(e.target); reveal(e.target); } });
+  }, { threshold: 0.12 }) : null;
+  function reveal(panel) {
+    panel.classList.remove("wait");
+    var fns = panel._onReveal || []; panel._onReveal = null;
+    fns.forEach(function (f) { f(); });
+  }
+  function onReveal(panel, fn) {
+    if (panel && panel._onReveal) panel._onReveal.push(fn); else fn();
+  }
+
+  // Onde au toucher / au clic.
+  function ripple(node) {
+    node.addEventListener("pointerdown", function (e) {
+      if (REDUCED || !node.animate) return;
+      var r = node.getBoundingClientRect(), size = Math.max(r.width, r.height) * 2.2;
+      var rp = document.createElement("span");
+      rp.className = "ripple";
+      rp.style.cssText = "width:" + size + "px;height:" + size + "px;left:" + (e.clientX - r.left - size / 2) + "px;top:" + (e.clientY - r.top - size / 2) + "px";
+      node.appendChild(rp);
+      rp.animate([{ transform: "scale(0)", opacity: 0.9 }, { transform: "scale(1)", opacity: 0 }],
+        { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" }).onfinish = function () { rp.remove(); };
+    });
   }
 
   // Lumière qui suit le pointeur sur les panneaux de verre.
-  function followLight(node) {
+  function followLight(node, tilt) {
     if (!HOVER) return;
     node.addEventListener("pointermove", function (e) {
       var r = node.getBoundingClientRect();
+      var px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
       node.style.setProperty("--mx", (e.clientX - r.left) + "px");
       node.style.setProperty("--my", (e.clientY - r.top) + "px");
+      if (tilt && !REDUCED) {
+        node.style.setProperty("--rx", ((0.5 - py) * 2.4).toFixed(2) + "deg");
+        node.style.setProperty("--ry", ((px - 0.5) * 2.4).toFixed(2) + "deg");
+      }
     });
+    if (tilt) node.addEventListener("pointerleave", function () { node.style.setProperty("--rx", "0deg"); node.style.setProperty("--ry", "0deg"); });
   }
 
   var uid = 0;
@@ -446,8 +527,10 @@
     panel.className = "panel glass" + (animate ? " anim" : "");
     panel.style.setProperty("--i", index);
     if (!animate) panel.style.animation = "none";
+    if (animate && !REDUCED && revealIO) { panel.classList.add("wait"); panel._onReveal = []; }
     box.appendChild(panel);
-    followLight(panel);
+    if (panel._onReveal) revealIO.observe(panel);
+    followLight(panel, true);
     var h2 = document.createElement("h2");
     h2.textContent = fuel.label;
     panel.appendChild(h2);
@@ -483,7 +566,8 @@
         (l.now !== null ? " <b></b>" : "") +
         (last && last.t > TODAY ? ' <span class="soon">dès le ' + fmtDay(last.t) + "</span>" : "");
       legend.appendChild(s);
-      if (l.now !== null) countUp(s.querySelector("b"), l.now, index * 110 + j * 90 + 400);
+      if (l.now !== null) countUp(s.querySelector("b"), l.now, index * 110 + j * 90 + 400, panel);
+      ripple(s);
     });
     panel.appendChild(legend);
 
@@ -536,7 +620,12 @@
 
     // Dégradé sous chaque courbe, puis la courbe (tracée progressivement), puis le point du prix actuel.
     var areas = el("g", {}, svg), paths = el("g", {}, svg), dots = el("g", {}, svg);
+    var serEls = lines.map(function (l) {
+      var st = "--c:" + l.c.color;
+      return [el("g", { "class": "ser", style: st }, areas), el("g", { "class": "ser", style: st }, paths), el("g", { "class": "ser", style: st }, dots)];
+    });
     lines.forEach(function (l, j) {
+      var areasJ = serEls[j][0], pathsJ = serEls[j][1], dotsJ = serEls[j][2];
       var d = "";
       l.pts.forEach(function (p, i) {
         d += (i ? "H" + X(p.t).toFixed(1) + "V" : "M" + X(p.t).toFixed(1) + ",") + Y(p.v).toFixed(1);
@@ -551,21 +640,22 @@
         var mid = "m" + (++uid);
         var mask = el("mask", { id: mid, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: H }, defs);
         el("path", { d: d, stroke: "#fff", "stroke-width": 8, pathLength: 1, "class": "line", style: "--j:" + j }, mask);
-        el("path", { d: d, stroke: l.c.color, "stroke-dasharray": l.c.dash, "class": "line dashed", mask: "url(#" + mid + ")" }, paths);
-        el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, fill: "var(--bg-1)", stroke: l.c.color, "stroke-width": 2.25, "class": "dot", style: "--j:" + j }, dots);
+        el("path", { d: d, stroke: l.c.color, "stroke-dasharray": l.c.dash, "class": "line dashed", mask: "url(#" + mid + ")" }, pathsJ);
+        el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, fill: "var(--bg-1)", stroke: l.c.color, "stroke-width": 2.25, "class": "dot", style: "--j:" + j }, dotsJ);
         return;
       }
-      el("path", { d: d + "V" + (H - B) + "H" + X(l.pts[0].t).toFixed(1) + "Z", fill: "url(#" + gid + ")", "class": "area", style: "--j:" + j }, areas);
-      el("path", { d: d, stroke: l.c.color, pathLength: 1, "class": "line", style: "--j:" + j }, paths);
-      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, stroke: l.c.color, "class": "halo", style: "--j:" + j }, dots);
-      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4.5, fill: l.c.color, stroke: "rgba(255,255,255,.9)", "stroke-width": 2, "class": "dot", style: "--j:" + j }, dots);
+      el("path", { d: d + "V" + (H - B) + "H" + X(l.pts[0].t).toFixed(1) + "Z", fill: "url(#" + gid + ")", "class": "area", style: "--j:" + j }, areasJ);
+      el("path", { d: d, stroke: l.c.color, pathLength: 1, "class": "line", style: "--j:" + j }, pathsJ);
+      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4, stroke: l.c.color, "class": "halo", style: "--j:" + j }, dotsJ);
+      el("circle", { cx: X(last.t), cy: Y(last.v), r: 4.5, fill: l.c.color, stroke: "rgba(255,255,255,.9)", "stroke-width": 2, "class": "dot", style: "--j:" + j }, dotsJ);
     });
 
     // Survol / toucher : ligne verticale, un point sur chaque courbe et une bulle de verre avec les prix du jour.
     var hover = el("g", {}, svg);
-    var cross = el("line", { y1: T, y2: H - B, "class": "cross" }, hover);
-    var markers = lines.map(function (l) {
-      var g = el("g", { "class": "marker" }, hover);
+    var cross = el("line", { x1: 0, x2: 0, y1: T, y2: H - B, "class": "cross" }, hover);
+    var markers = lines.map(function (l, j) {
+      var g = el("g", { "class": "marker ser", style: "--c:" + l.c.color }, hover);
+      serEls[j].push(g);
       el("circle", l.c.dash ? { r: 5, fill: "var(--bg-1)", stroke: l.c.color } : { r: 5, fill: l.c.color, stroke: "rgba(255,255,255,.95)" }, g);
       return g;
     });
@@ -578,9 +668,13 @@
       var px = evt.clientX - box.left;
       var t = from + Math.max(0, Math.min(1, (px * W / box.width - L) / (W - L - R))) * (to - from);
       t = Math.round(t / DAY) * DAY;
-      var dayStart = new Date(t); dayStart.setHours(0, 0, 0, 0); t = dayStart.getTime();
-      var x = X(t);
-      cross.setAttribute("x1", x); cross.setAttribute("x2", x);
+      var dayStart = new Date(t); dayStart.setHours(0, 0, 0, 0);
+      showDay(dayStart.getTime());
+    }
+    function showDay(t) {
+      var box = svg.getBoundingClientRect();
+      var x = X(Math.max(from, Math.min(to, t)));
+      cross.style.transform = "translateX(" + x + "px)";
       var html = '<div class="d">' + fmtDayLong(t) + "</div>";
       lines.forEach(function (l, j) {
         var v = valueAt(series[sid(l.c, fuel)], t);
@@ -598,13 +692,29 @@
       tip.style.left = Math.max(0, left) + "px";
     }
     function hide() { svg.classList.remove("hover"); tip.classList.remove("on"); }
+    panel._hide = hide;
     // Souris : suit le curseur. Doigt : l'info reste affichée jusqu'au toucher suivant.
     hit.addEventListener("pointermove", show);
     hit.addEventListener("pointerdown", show);
     hit.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") hide(); });
 
-    // Vue tableau : les changements de la période.
-    var det = document.createElement("details");
+    // Pastilles de la légende : survol (ordinateur) ou toucher (téléphone) = ce pays mis en avant.
+    var pinned = -1;
+    function focusSer(j) {
+      serEls.forEach(function (els, k) {
+        els.forEach(function (g) { g.classList.toggle("dim", j >= 0 && k !== j); g.classList.toggle("hi", k === j); });
+      });
+      legend.classList.toggle("focus", j >= 0);
+      Array.prototype.forEach.call(legend.children, function (chip, k) { chip.classList.toggle("on", k === j); });
+    }
+    Array.prototype.forEach.call(legend.children, function (chip, k) {
+      chip.addEventListener("pointerenter", function (e) { if (e.pointerType === "mouse" && pinned < 0) focusSer(k); });
+      chip.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse" && pinned < 0) focusSer(-1); });
+      chip.addEventListener("click", function () { pinned = pinned === k ? -1 : k; focusSer(pinned >= 0 ? pinned : (HOVER ? k : -1)); });
+    });
+
+    // Vue tableau : les changements de la période, dans un tiroir animé.
+    var det = document.createElement("div");
     var rowsHtml = "";
     var changes = [];
     COUNTRIES.forEach(function (c) {
@@ -613,13 +723,61 @@
       });
     });
     changes.sort(function (a, b) { return b.t - a.t; }).forEach(function (ch, k) {
-      rowsHtml += '<tr style="animation-delay:' + Math.min(k, 12) * 35 + 'ms"><td>' + fmtDay(ch.t) + "</td><td>" + ch.c.flag + "</td><td>" + fmtPrice(ch.v) +
+      rowsHtml += '<tr data-t="' + ch.t + '"><td>' + fmtDay(ch.t) + "</td><td>" + ch.c.flag + "</td><td>" + fmtPrice(ch.v) +
         '</td><td class="' + (ch.d > 0 ? "up" : "down") + '">' + (ch.d > 0 ? "▲ +" : "▼ −") + Math.abs(ch.d).toFixed(3) + "</td></tr>";
     });
-    det.innerHTML = "<summary>Voir les changements en tableau</summary>" +
+    det.className = "changes";
+    det.innerHTML = '<button type="button" class="chg-btn" aria-expanded="false"><span class="chev">›</span>' +
+      '<span class="lbl">Voir les changements en tableau</span>' + (changes.length ? '<span class="count">' + changes.length + "</span>" : "") + "</button>" +
+      '<div class="drawer"><div class="tbl-wrap">' +
       (rowsHtml ? "<table><thead><tr><th>Date</th><th>Pays</th><th>Prix</th><th>Écart</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>"
-                : "<p>Aucun changement sur cette période.</p>");
+                : "<p>Aucun changement sur cette période.</p>") + "</div></div>";
     panel.appendChild(det);
+    var btn = det.querySelector(".chg-btn"), drawer = det.querySelector(".drawer"), wrapT = det.querySelector(".tbl-wrap");
+    var rows = Array.prototype.slice.call(det.querySelectorAll("tbody tr"));
+    ripple(btn);
+    // Lignes qui apparaissent une à une, aussi en faisant défiler le tableau.
+    var rowIO = null, batch = 0, batchTimer = null;
+    function revealRow(tr) {
+      tr.style.transitionDelay = Math.min(batch++, 12) * 40 + "ms";
+      tr.classList.add("r-in");
+      clearTimeout(batchTimer); batchTimer = setTimeout(function () { batch = 0; }, 80);
+    }
+    function watchRows() {
+      if (REDUCED || !("IntersectionObserver" in window)) { rows.forEach(function (tr) { tr.classList.add("r-in"); }); return; }
+      rowIO = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { rowIO.unobserve(e.target); revealRow(e.target); } });
+      }, { root: wrapT, threshold: 0.05 });
+      rows.forEach(function (tr) { rowIO.observe(tr); });
+    }
+    btn.addEventListener("click", function () {
+      var open = btn.getAttribute("aria-expanded") !== "true";
+      var lbl = btn.querySelector(".lbl");
+      lbl.classList.remove("swap"); void lbl.offsetWidth; lbl.classList.add("swap");
+      lbl.textContent = open ? "Masquer les changements" : "Voir les changements en tableau";
+      btn.setAttribute("aria-expanded", String(open));
+      var h0 = drawer.getBoundingClientRect().height;
+      drawer.classList.toggle("open", open);
+      if (open) { wrapT.scrollTop = 0; watchRows(); }
+      else {
+        if (rowIO) rowIO.disconnect();
+        setTimeout(function () { rows.forEach(function (tr) { tr.classList.remove("r-in"); tr.style.transitionDelay = ""; }); }, 450);
+      }
+      var h1 = open ? drawer.scrollHeight : 0;
+      if (REDUCED) { drawer.style.height = open ? "auto" : "0px"; return; }
+      drawer.style.height = h0 + "px"; void drawer.offsetHeight;
+      drawer.style.height = h1 + "px";
+      drawer.addEventListener("transitionend", function end(e) {
+        if (e.propertyName !== "height") return;
+        drawer.removeEventListener("transitionend", end);
+        if (btn.getAttribute("aria-expanded") === "true") drawer.style.height = "auto";
+      });
+    });
+    // Survol d'une ligne du tableau : le jour correspondant s'affiche sur le graphique.
+    rows.forEach(function (tr) {
+      tr.addEventListener("pointerenter", function () { showDay(+tr.dataset.t); });
+      tr.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") hide(); });
+    });
     return panel;
   }
 
@@ -700,7 +858,26 @@
   document.querySelectorAll(".period button").forEach(function (b) {
     b.addEventListener("click", function () { if (SERIES && +b.dataset.days !== CURRENT_DAYS) render(+b.dataset.days, true); });
   });
-  document.querySelectorAll(".controls").forEach(followLight);
+  document.querySelectorAll(".controls").forEach(function (c) { followLight(c, false); });
+  document.querySelectorAll(".controls button").forEach(ripple);
+
+  // Défilement : fond en léger décalage (parallaxe) et bouton « remonter » qui apparaît.
+  var toTop = document.getElementById("toTop"), scene = document.querySelector(".scene"), ticking = false;
+  ripple(toTop);
+  toTop.addEventListener("click", function () { window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" }); });
+  window.addEventListener("scroll", function () {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(function () {
+      ticking = false;
+      if (!REDUCED) scene.style.setProperty("--sy", window.scrollY);
+      toTop.classList.toggle("show", window.scrollY > 320);
+    });
+  }, { passive: true });
+  // Toucher ailleurs que sur un graphique : la bulle d'info se referme.
+  document.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "mouse" || e.target.closest(".chart") || e.target.closest("tbody")) return;
+    document.querySelectorAll(".panel").forEach(function (p) { if (p._hide) p._hide(); });
+  });
 
   /* ───────────── Thème : clair, sombre ou automatique (comme l'appareil), mémorisé ───────────── */
   var themeGroup = document.querySelector(".theme");
@@ -728,7 +905,10 @@
     try { localStorage.setItem("theme", pref); } catch (e) {}
   }
   themeGroup.querySelectorAll("button").forEach(function (b) {
-    b.addEventListener("click", function () { applyTheme(b.dataset.theme, b); });
+    b.addEventListener("click", function () {
+      b.classList.remove("spin"); void b.offsetWidth; b.classList.add("spin");
+      applyTheme(b.dataset.theme, b);
+    });
   });
   if (darkQuery) {
     var onSystem = function () { if (themePref() === "auto") applyTheme("auto"); };
