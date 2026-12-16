@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9eef6" id="theme-color">
 <!-- Sécurité : la page ne peut charger que ses propres fichiers et les prix du dépôt GitHub.
      Aucun script extérieur, aucun envoi de données, aucun formulaire. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-aKF78O2XpR/ivYIXo/sC5RZ6tsLNO7H6Y+oqY13+m2E='; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-9kj1yRIm8A5SRwAB/9/Kv3XhxnNiI6NNtj02AkZY2KQ='; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <script>
   // Anti-« page piégée » : si un autre site essaie d'afficher cette page dans un cadre
@@ -45,7 +45,7 @@
     --series-be: #f47230;
     --series-fr: #00b894;
     --series-fra: #c8264f;
-    --blob-a: 0.38;
+    --blob-a: 0.55;
     --lines-a: 0.16;
   }
   :root[data-theme="dark"] {
@@ -65,7 +65,7 @@
       --series-be: #eb7a1c;
       --series-fr: #00a888;
       --series-fra: #dc2f4a;
-      --blob-a: 0.3;
+      --blob-a: 0.5;
       --lines-a: 0.2;
     }
 
@@ -83,13 +83,13 @@
   /* ───────────── Arrière-plan animé : couleurs des 3 pays + courbes de prix + bulles ───────────── */
   .scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
     background: radial-gradient(120% 90% at 10% 0%, var(--bg-2), var(--bg-1) 60%); }
-  .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: var(--blob-a); will-change: transform; }
-  .blob.lu { width: 58vmax; height: 58vmax; left: -14vmax; top: -18vmax; background: var(--series-lu); animation: driftA 26s ease-in-out infinite alternate; }
-  .blob.be { width: 50vmax; height: 50vmax; right: -16vmax; top: 18vh; background: var(--series-be); animation: driftB 32s ease-in-out infinite alternate; }
-  .blob.fr { width: 54vmax; height: 54vmax; left: 18vw; bottom: -30vmax; background: var(--series-fr); animation: driftC 29s ease-in-out infinite alternate; }
-  @keyframes driftA { to { transform: translate(18vw, 14vh) scale(1.15); } }
-  @keyframes driftB { to { transform: translate(-22vw, 20vh) scale(0.9); } }
-  @keyframes driftC { to { transform: translate(14vw, -16vh) scale(1.1); } }
+  .blob { position: absolute; border-radius: 50%; opacity: var(--blob-a); will-change: transform; }
+  .blob.lu { width: 58vmax; height: 58vmax; left: -14vmax; top: -18vmax; background: radial-gradient(closest-side, var(--series-lu), transparent); animation: driftA 26s ease-in-out infinite alternate; }
+  .blob.be { width: 50vmax; height: 50vmax; right: -16vmax; top: 18vh; background: radial-gradient(closest-side, var(--series-be), transparent); animation: driftB 32s ease-in-out infinite alternate; }
+  .blob.fr { width: 54vmax; height: 54vmax; left: 18vw; bottom: -30vmax; background: radial-gradient(closest-side, var(--series-fr), transparent); animation: driftC 29s ease-in-out infinite alternate; }
+  @keyframes driftA { to { transform: translate3d(18vw, 14vh, 0); } }
+  @keyframes driftB { to { transform: translate3d(-22vw, 20vh, 0); } }
+  @keyframes driftC { to { transform: translate3d(14vw, -16vh, 0); } }
   .ticker { position: absolute; left: 0; top: 0; width: 200vw; height: 100%; opacity: var(--lines-a);
     animation: scroll 90s linear infinite; will-change: transform; }
   .ticker path { fill: none; stroke-width: 1.5; }
@@ -114,9 +114,9 @@
     margin: 0 0 6px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
   h1 .title { background: linear-gradient(100deg, var(--text-primary) 0%, var(--text-primary) 40%, var(--series-lu) 55%, var(--series-fr) 70%, var(--text-primary) 85%);
     background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
-    animation: shine 9s ease-in-out infinite; }
+    animation: shine 9s ease-in-out 2; }
   @keyframes shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
-  h1 .pump { display: inline-block; animation: bob 4s ease-in-out infinite; }
+  h1 .pump { display: inline-block; animation: bob 4s ease-in-out 3; }
   @keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-6deg); } }
   .sub { color: var(--text-secondary); font-size: 13px; margin: 0; }
 
@@ -136,7 +136,7 @@
   /* reflet en haut à gauche, comme une goutte */
   .glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
     background: linear-gradient(140deg, var(--sheen) 0%, transparent 28%, transparent 72%, rgba(255,255,255,.06) 100%);
-    opacity: .55; mix-blend-mode: soft-light; }
+    opacity: .28; }
   /* lumière qui suit la souris */
   .glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
     background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255,255,255,.16), transparent 60%);
@@ -156,7 +156,7 @@
   .best { font-size: 12px; font-weight: 600; color: var(--text-primary); padding: 3px 10px; border-radius: 999px;
     background: linear-gradient(110deg, rgba(255,200,60,.22), rgba(255,200,60,.08) 40%, rgba(255,255,255,.35) 50%, rgba(255,200,60,.08) 60%, rgba(255,200,60,.2));
     background-size: 250% 100%; border: 1px solid rgba(255,200,60,.4);
-    animation: pop .6s cubic-bezier(.34,1.56,.64,1) both, gleam 5s ease-in-out infinite 1.6s;
+    animation: pop .6s cubic-bezier(.34,1.56,.64,1) both, gleam 5s ease-in-out 2 1.6s;
     animation-delay: calc(var(--i, 0) * 110ms + 900ms), calc(var(--i, 0) * 300ms + 2s); }
   @keyframes gleam { 0%, 70%, 100% { background-position: 100% 0; } 85% { background-position: 0 0; } }
   @keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
@@ -189,7 +189,7 @@
   .dot { transform-box: fill-box; transform-origin: center; }
   .anim .dot { animation: pop .6s cubic-bezier(.34,1.56,.64,1) both; animation-delay: calc(var(--i, 0) * 110ms + var(--j, 0) * 180ms + 1850ms); }
   .halo { transform-box: fill-box; transform-origin: center; fill: none; stroke-width: 2;
-    animation: halo 2.6s cubic-bezier(.2,.6,.3,1) infinite; animation-delay: calc(var(--j, 0) * 400ms + 2.4s); opacity: 0; }
+    animation: halo 2.6s cubic-bezier(.2,.6,.3,1) 3; animation-delay: calc(var(--j, 0) * 400ms + 2.4s); opacity: 0; }
   @keyframes halo { 0% { transform: scale(.6); opacity: .7; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
 
   .cross { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0; transition: opacity .2s; }
@@ -222,7 +222,7 @@
   .tbl-wrap { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; margin: 2px 0 8px; border-radius: 14px;
     -webkit-mask-image: linear-gradient(180deg, #000 85%, transparent); mask-image: linear-gradient(180deg, #000 85%, transparent); }
   .tbl-wrap::-webkit-scrollbar { width: 6px; } .tbl-wrap::-webkit-scrollbar-thumb { background: var(--grid); border-radius: 3px; }
-  thead th { position: sticky; top: 0; background: var(--glass-strong); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); z-index: 1; }
+  thead th { position: sticky; top: 0; background: var(--glass-strong); z-index: 1; }
   tbody tr { opacity: 0; transform: translateY(10px) scale(.98); transition: opacity .45s ease, transform .5s cubic-bezier(.2,.85,.25,1), background .2s; }
   tbody tr.r-in { opacity: 1; transform: none; }
   tbody tr:hover { background: rgba(255,255,255,.14); }
@@ -248,8 +248,19 @@
     transition: opacity .35s, transform .55s cubic-bezier(.34,1.56,.64,1); }
   .to-top.show { opacity: 1; transform: none; pointer-events: auto; }
   .to-top:active { transform: scale(.9); }
-  .blob { translate: 0 calc(var(--sy, 0) * -0.12px); }
-  .ticker { translate: 0 calc(var(--sy, 0) * -0.05px); }
+  @media (hover: hover) {
+    .blob { translate: 0 calc(var(--sy, 0) * -0.12px); }
+    .ticker { translate: 0 calc(var(--sy, 0) * -0.05px); }
+  }
+  /* Pendant le défilement, le fond s'arrête : toute la puissance va au défilement. */
+  .is-scrolling .scene *, .is-scrolling .scene { animation-play-state: paused !important; }
+  /* Téléphone et tablette : fond immobile (sous le verre, un fond qui bouge oblige à recalculer
+     le flou à chaque image : c'est ce qui faisait chauffer et ralentir l'iPhone), flou plus léger. */
+  @media (hover: none), (pointer: coarse) {
+    .blob, .ticker { animation: none !important; will-change: auto; }
+    .bubble { display: none; }
+    .glass { -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
+  }
   .theme button.spin { animation: spin-pop .6s cubic-bezier(.34,1.56,.64,1); }
   @keyframes spin-pop { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(200deg) scale(1.3); } 100% { transform: rotate(360deg) scale(1); } }
   .hover .marker circle { animation: pop .3s cubic-bezier(.34,1.56,.64,1); }
@@ -383,7 +394,7 @@
       p.setAttribute("vector-effect", "non-scaling-stroke");
       svg.appendChild(p);
     }
-    if (REDUCED) return;
+    if (REDUCED || !HOVER) return;   // pas de bulles sur téléphone : défilement prioritaire
     var box = document.getElementById("bubbles"), n = window.innerWidth < 700 ? 9 : 16;
     for (var i = 0; i < n; i++) {
       var b = document.createElement("span"), s = 8 + rnd() * 30;
@@ -580,7 +591,7 @@
       var tag = document.createElement("span");
       tag.className = "best";
       tag.textContent = "🏆 moins cher : " + best.c.name;
-      if (!animate) tag.style.animation = "gleam 5s ease-in-out infinite";
+      if (!animate) tag.style.animation = "none";
       h2.appendChild(tag);
     }
 
@@ -892,16 +903,21 @@
   document.querySelectorAll(".controls button").forEach(ripple);
 
   // Défilement : fond en léger décalage (parallaxe) et bouton « remonter » qui apparaît.
-  var toTop = document.getElementById("toTop"), scene = document.querySelector(".scene"), ticking = false;
+  var toTop = document.getElementById("toTop"), scene = document.querySelector(".scene"), ticking = false, scrolling = false, scrollEnd = null;
   ripple(toTop);
   toTop.addEventListener("click", function () { window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" }); });
   window.addEventListener("scroll", function () {
     if (ticking) return; ticking = true;
     requestAnimationFrame(function () {
       ticking = false;
-      if (!REDUCED) scene.style.setProperty("--sy", window.scrollY);
-      toTop.classList.toggle("show", window.scrollY > 320);
+      if (!REDUCED && HOVER) scene.style.setProperty("--sy", window.scrollY);
+      var show = window.scrollY > 320;
+      if (show !== toTop.classList.contains("show")) toTop.classList.toggle("show", show);
     });
+    // Fond en pause pendant le défilement, reprise 200 ms après l'arrêt.
+    if (!scrolling) { scrolling = true; document.documentElement.classList.add("is-scrolling"); }
+    clearTimeout(scrollEnd);
+    scrollEnd = setTimeout(function () { scrolling = false; document.documentElement.classList.remove("is-scrolling"); }, 200);
   }, { passive: true });
   // Toucher ailleurs que sur un graphique : la bulle d'info se referme.
   document.addEventListener("pointerdown", function (e) {
