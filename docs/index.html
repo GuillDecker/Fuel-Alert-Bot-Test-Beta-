@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9eef6" id="theme-color">
 <!-- Sécurité : la page ne peut charger que ses propres fichiers et les prix du dépôt GitHub.
      Aucun script extérieur, aucun envoi de données, aucun formulaire. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-xBEkv22QezH3sCPKcGM11qxcs7RqSwKJg2BM8cRr51M='; style-src 'sha256-FuCi+4QDfCmrVSMCMZGTguQ8ZP/gOHdPG+Lfu90W99A='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-rgmNkhfQZDceSH3WdmcIjoMv9PlrVEhSoMwxOA3jN8Y='; style-src 'sha256-ZX8jhHYG9aDkbcrw81/RTL2i1WebuhIDMSGllPBVc+c='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <script>
   // Anti-« page piégée » : si un autre site essaie d'afficher cette page dans un cadre
@@ -271,6 +271,28 @@
   th { color: var(--text-secondary); font-weight: 500; }
   .up { color: #e5484d; } .down { color: #12a26b; }
 
+  /* ───────────── Encadré « État du bot » ───────────── */
+  .etat { border-radius: 20px; padding: 10px 14px; margin: 0 0 16px; display: flex; flex-wrap: wrap; align-items: center;
+    gap: 8px 16px; font-size: 13.5px; animation: rise-in .7s .2s cubic-bezier(.2,.8,.2,1) both; }
+  .etat[hidden] { display: none; }
+  .etat-main { display: flex; align-items: center; gap: 9px; font-weight: 600; flex: 1 1 auto; min-width: 0; }
+  .etat-main #etat-texte { transition: opacity .3s; }
+  .beat { width: 11px; height: 11px; border-radius: 50%; flex: none; position: relative; background: var(--etat-c, #8a8f9c); }
+  .beat::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; opacity: 0; }
+  .beat.ok::after { animation: beat 2s ease-out 3; }
+  @keyframes beat { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(2.8); opacity: 0; } }
+  .ok { --etat-c: #12b886; } .warn { --etat-c: #f59f00; } .bad { --etat-c: #e5484d; }
+  .etat-sources { display: flex; flex-wrap: wrap; gap: 6px; }
+  .etat-sources button { position: relative; overflow: hidden; appearance: none; font: inherit; font-size: 12.5px; color: var(--text-primary);
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; cursor: pointer;
+    background: rgba(255,255,255,.1); border: 1px solid var(--glass-border);
+    transition: transform .3s cubic-bezier(.34,1.56,.64,1), background .3s; animation: pop .5s cubic-bezier(.34,1.56,.64,1) both; }
+  .etat-sources button:hover, .etat-sources button[aria-pressed="true"] { transform: translateY(-2px); background: rgba(255,255,255,.22); }
+  .etat-sources i { width: 8px; height: 8px; border-radius: 50%; background: var(--etat-c); display: inline-block; }
+  .etat-detail { flex-basis: 100%; color: var(--text-secondary); font-size: 12.5px; min-height: 0; }
+  .etat-detail:empty { display: none; }
+  .etat-detail.swap { animation: swap .35s cubic-bezier(.2,.8,.2,1); }
+
   /* ───────────── Sélecteur de période : capsule de verre avec bulle qui glisse ───────────── */
   .controls { position: relative; display: flex; padding: 4px; border-radius: 999px; width: max-content; }
   .controls .pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 0; border-radius: 999px; z-index: 0;
@@ -346,6 +368,11 @@
       </div>
     </div>
   </header>
+  <section class="etat glass" id="etat" aria-live="polite">
+    <div class="etat-main"><span class="beat" id="etat-beat"></span><span id="etat-texte">Vérification de l'état du script…</span></div>
+    <div class="etat-sources" id="etat-sources"></div>
+    <div class="etat-detail" id="etat-detail"></div>
+  </section>
   <div id="charts"><p class="status"><span class="loading"></span>Chargement des prix…</p></div>
   <p class="note glass" id="note"></p>
 </main>
@@ -618,8 +645,7 @@
       var all = series[sid(l.c, fuel)] || [];
       var last = all.length ? all[all.length - 1] : null;
       [dot(l.c), l.c.flag + " " + l.c.name,
-       l.now !== null ? " " : null, l.now !== null ? h("b") : null,
-       last && last.t > TODAY ? " " : null, last && last.t > TODAY ? h("span", "soon", ["dès le " + fmtDay(last.t)]) : null
+       l.now !== null ? " " : null, l.now !== null ? h("b") : null
       ].forEach(function (k) { if (k !== null) s.appendChild(typeof k === "string" ? document.createTextNode(k) : k); });
       legend.appendChild(s);
       if (l.now !== null) countUp(s.querySelector("b"), l.now, index * 110 + j * 90 + 400, panel);
@@ -982,6 +1008,99 @@
     if (darkQuery.addEventListener) darkQuery.addEventListener("change", onSystem); else darkQuery.addListener(onSystem);
   }
   applyTheme(themePref());
+
+  /* ───────────── État du script : lu dans le fichier public du bot (prices_cache.json) ───────────── */
+  // Seules des valeurs contrôlées (nombres, dates ISO, noms connus) sont utilisées ; aucun texte venant
+  // du fichier n'est affiché tel quel.
+  var ETAT_SOURCES = [
+    { label: "Ministère", flag: "🇱🇺", names: ["guichet_lu"], lu: true, role: "source principale du Luxembourg" },
+    { label: "petrol.lu", flag: "🇱🇺", names: ["petrol_lu"], lu: true, role: "secours du Luxembourg" },
+    { label: "Belgique", flag: "🇧🇪", names: ["spf_be"], role: "SPF Économie" },
+    { label: "France", flag: "🇫🇷", names: ["fr_stations", "fr_fioul"], role: "stations et bulletin européen" }
+  ];
+  var RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)$/;
+  var ETAT = null, etatPinned = -1;
+  function etatUrl() {
+    var q = new URLSearchParams(location.search), f = q.get("etat");
+    if (LOCAL && f && /^[\w.-]+\.json$/.test(f)) return f;
+    var u = dataUrls();
+    return u ? u[0].replace("/history.csv?", "/prices_cache.json?") : null;
+  }
+  function ageText(min) {
+    if (min < 1) return "à l'instant";
+    if (min < 60) return "il y a " + min + " min";
+    var hrs = Math.floor(min / 60);
+    return hrs < 48 ? "il y a " + hrs + " h" : "il y a " + Math.floor(hrs / 24) + " jours";
+  }
+  function hhmm(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
+  function sourceState(src, data) {
+    var worst = { cls: "ok", text: "fonctionne normalement" };
+    src.names.forEach(function (n) {
+      var hl = data.health[n] || {}, fails = Number.isInteger(hl.fails) && hl.fails >= 0 ? hl.fails : 0;
+      var since = typeof hl.since === "string" && RE_ISO.test(hl.since) ? hl.since : null;
+      if (data.incidents["source:" + n] || (src.lu && data.incidents["source:lu"])) {
+        worst = { cls: "bad", text: "en panne" + (since ? " depuis " + hhmm(since) + " (" + ageText(Math.round((Date.now() - Date.parse(since)) / 60000)) + ")" : "") };
+      } else if (worst.cls === "ok" && fails > 0) {
+        worst = { cls: "warn", text: "ne répond pas depuis " + (since ? hhmm(since) : "peu") + " (" + fails + " essai" + (fails > 1 ? "s" : "") + " sans réponse)"
+          + (src.names[0] === "guichet_lu" ? " — petrol.lu prend le relais" : "") };
+      } else if (worst.cls === "ok" && data.incidents["date:" + n]) {
+        worst = { cls: "warn", text: "prix lus, mais date de validité illisible" };
+      }
+    });
+    return worst;
+  }
+  function renderEtat() {
+    if (!ETAT) return;
+    var min = Math.max(0, Math.round((Date.now() - Date.parse(ETAT.last)) / 60000));
+    var states = ETAT_SOURCES.map(function (s) { return sourceState(s, ETAT); });
+    var anyBad = states.some(function (s) { return s.cls === "bad"; }), anyWarn = states.some(function (s) { return s.cls === "warn"; });
+    var cls, txt;
+    if (min > 40) { cls = "bad"; txt = "Le script semble arrêté · dernière vérification " + ageText(min); }
+    else if (min > 15) { cls = "warn"; txt = "Vérification en retard · dernière " + ageText(min); }
+    else if (anyBad || anyWarn) { cls = "warn"; txt = "Le script fonctionne, une source est perturbée · vérifié " + ageText(min); }
+    else { cls = "ok"; txt = "Le script fonctionne · dernière vérification " + ageText(min); }
+    var beat = document.getElementById("etat-beat"), t = document.getElementById("etat-texte");
+    if (beat.className !== "beat " + cls) beat.className = "beat " + cls;
+    if (t.textContent !== txt) t.textContent = txt;
+    var wrap = document.getElementById("etat-sources");
+    var chips = ETAT_SOURCES.map(function (s, k) {
+      var b = h("button", states[k].cls, [h("i"), s.flag + " " + s.label]);
+      b.type = "button"; b.title = s.label + " (" + s.role + ") : " + states[k].text;
+      b.setAttribute("aria-label", b.title);
+      b.setAttribute("aria-pressed", String(k === etatPinned));
+      b.addEventListener("click", function () { etatPinned = etatPinned === k ? -1 : k; renderEtat(); });
+      ripple(b);
+      return b;
+    });
+    wrap.replaceChildren.apply(wrap, chips);
+    var detail = document.getElementById("etat-detail");
+    var dtxt = etatPinned >= 0 ? ETAT_SOURCES[etatPinned].flag + " " + ETAT_SOURCES[etatPinned].label + " (" + ETAT_SOURCES[etatPinned].role + ") : " + states[etatPinned].text : "";
+    if (detail.textContent !== dtxt) { detail.textContent = dtxt; detail.classList.remove("swap"); void detail.offsetWidth; if (dtxt) detail.classList.add("swap"); }
+  }
+  function etatIndisponible() {
+    if (ETAT) return;   // on garde le dernier état connu
+    document.getElementById("etat-texte").textContent = "État du script indisponible pour le moment";
+  }
+  function loadEtat() {
+    var u = etatUrl();
+    if (!u || document.visibilityState === "hidden") return;
+    fetch(u + (u.indexOf("?") < 0 ? "?t=" + Date.now() : ""), { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error" })
+      .then(function (r) { if (!r.ok) throw new Error(); return r.text(); })
+      .then(function (txt) {
+        if (txt.length > 500000) return etatIndisponible();
+        var c = JSON.parse(txt);
+        if (!c || typeof c !== "object" || typeof c.derniere_verification !== "string" || !RE_ISO.test(c.derniere_verification)) return etatIndisponible();
+        ETAT = { last: c.derniere_verification,
+                 health: c.health && typeof c.health === "object" ? c.health : {},
+                 incidents: c.incidents && typeof c.incidents === "object" ? c.incidents : {} };
+        renderEtat();
+      })
+      .catch(etatIndisponible);
+  }
+  loadEtat();
+  setInterval(loadEtat, 60000);          // nouvel état chaque minute
+  setInterval(renderEtat, 30000);        // « il y a X min » toujours à jour
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") loadEtat(); });
 
   var urls = dataUrls();
   if (!urls) { document.getElementById("charts").replaceChildren(status("Page introuvable.")); return; }
