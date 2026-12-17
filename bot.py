@@ -1237,6 +1237,8 @@ def track_lu_publications(cache, now, results):
 
 
 def finish(cache, alerts, now):
+    # Heure du passage, lue par l'encadré « État du bot » de la page des graphiques.
+    cache["derniere_verification"] = now.isoformat(timespec="seconds")
     check_revived_chain(now)
     alerts.flush()
     save_cache(cache)
