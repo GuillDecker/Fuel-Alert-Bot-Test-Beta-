@@ -2,8 +2,8 @@
 """Fuel Alert Bot — prix maximum des carburants au Luxembourg et en Belgique.
 
 Sources :
-  - carbu.com/luxembourg : diesel, SP95, SP98 (Luxembourg)
-  - petrol.lu            : mazout de chauffage (Luxembourg)
+  - guichet.public.lu    : diesel, SP95, SP98, mazout (Luxembourg, page officielle du ministère)
+  - petrol.lu            : les mêmes, en secours si guichet.public.lu ne répond pas
   - SPF Économie         : diesel, SP95, SP98, mazout (Belgique)
   - prix-carburants.gouv.fr : prix typique (médiane) hors autoroute (France)
   - Bulletin pétrolier UE   : mazout, moyenne nationale hebdomadaire (France)
@@ -92,15 +92,21 @@ FUEL_LABELS = {"diesel": "Diesel", "sp95": "SP95", "sp98": "SP98", "mazout": "Ma
                "diesel_a": "Diesel autoroute", "sp95_a": "SP95 autoroute", "sp98_a": "SP98 autoroute"}
 
 SOURCES = {
-    "carbu_lu": {
-        "label": "carbu.com (Luxembourg)",
-        "url": "https://carbu.com/luxembourg/index.php/prixmaximum",
+    # Luxembourg : la page officielle du ministère de l'Économie en priorité, petrol.lu en secours.
+    # (carbu.com abandonné le 17/12/2026 : il bloque désormais les machines de GitHub.)
+    "guichet_lu": {
+        "label": "guichet.public.lu (Luxembourg, ministère)",
+        "url": "https://guichet.public.lu/fr/citoyens/outils/prix-prod-petrol.html",
         "country": "lu",
+        "fail_threshold": 288,   # ≈ 24 h : petrol.lu prend le relais entre-temps
+        "relay": "petrol.lu prend le relais : les notifications du Luxembourg continuent.",
     },
     "petrol_lu": {
-        "label": "petrol.lu (mazout Luxembourg)",
+        "label": "petrol.lu (Luxembourg, secours)",
         "url": "https://www.petrol.lu/prix-officiels/",
         "country": "lu",
+        "fail_threshold": 288,   # ≈ 24 h : c'est le secours, guichet.public.lu reste la source principale
+        "relay": "guichet.public.lu reste la source principale : les notifications du Luxembourg continuent.",
     },
     "spf_be": {
         "label": "SPF Économie (Belgique)",
@@ -128,7 +134,7 @@ SOURCES = {
     },
 }
 
-MAIN_SOURCES = ("carbu_lu", "petrol_lu", "spf_be")   # déclenchent les notifs
+MAIN_SOURCES = ("guichet_lu", "petrol_lu", "spf_be")   # déclenchent les notifs
 FR_SOURCES = ("fr_stations", "fr_fioul")             # affichage seulement
 
 
@@ -316,51 +322,63 @@ def fetch(url, timeout=REQUEST_TIMEOUT, params=None):
     raise SourceError(f"Site injoignable : {last_error}")
 
 
-def parse_carbu_lu(html):
-    """Tableau des prix maximum : une colonne par date (aujourd'hui, et demain si annoncé).
-    On prend pour chaque carburant le prix le plus à droite, avec la date de sa colonne."""
+MOIS_FR = {"janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+           "juillet": 7, "août": 8, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
+           "décembre": 12, "decembre": 12}
+GUICHET_ROWS = {"sp95": "essence 95", "sp98": "essence 98", "diesel": "gasoil diesel",
+                "mazout": "gasoil chauffage"}
+
+
+def parse_guichet_lu(html):
+    """Page officielle du ministère : « Prix applicables à partir du 17 décembre 2026 », puis des
+    tableaux dont on lit la colonne « Avec TVA » des lignes Essence 95/98, Gasoil diesel et
+    Gasoil chauffage (≥ 1.500 l)."""
     soup = BeautifulSoup(html, "html.parser")
-    wanted = {"diesel": "diesel", "super 95": "sp95", "super 98": "sp98"}
+    text = " ".join(soup.get_text(" ").split())
+    d = None
+    m = re.search(r"applicables?\s+à\s+partir\s+du\s+(\d{1,2})(?:er)?\s+([a-zéèêûôà]+)\s+(\d{4})", text, re.I)
+    if m and m.group(2).lower() in MOIS_FR:
+        try:
+            d = date(int(m.group(3)), MOIS_FR[m.group(2).lower()], int(m.group(1)))
+        except ValueError:
+            d = None
 
+    prices = {}
     for table in soup.find_all("table"):
-        rows = own_rows(table)
-        if len(rows) < 2:
-            continue
-        header = rows[0].find_all(["th", "td"])
-        date_cols = [d for d in (parse_date(cell_text(c)) for c in header[1:]) if d]
-        if not date_cols:
-            continue  # pas le tableau daté (ex. tableau « Évolution »)
-
-        found = {}
-        for row in rows[1:]:
-            cells = row.find_all(["td", "th"])
-            if not cells:
+        col = None
+        for row in own_rows(table):
+            cells = row.find_all(["th", "td"])
+            texts = [cell_text(c).lower() for c in cells]
+            if col is None:
+                if any("avec tva" in t for t in texts):
+                    col = next(i for i, t in enumerate(texts) if "avec tva" in t)
                 continue
-            label = cell_text(cells[0]).lower()
-            if label not in wanted:
+            if len(cells) <= col or not texts:
                 continue
-            # On ne garde que les cellules de prix (ou « n.d. ») : les cellules vides
-            # ou décoratives ne décalent plus la lecture.
-            values = [cell_text(c) for c in cells[1:]]
-            values = [v for v in values if parse_price(v) is not None or "n.d" in v.lower()]
-            # Alignement depuis la droite : dernière valeur ↔ dernière date.
-            for k in range(1, min(len(values), len(date_cols)) + 1):
-                price = parse_price(values[-k])
+            for fuel, start_label in GUICHET_ROWS.items():
+                if fuel in prices or not texts[0].startswith(start_label):
+                    continue
+                if fuel == "mazout" and "1.500" not in texts[0] and "1500" not in texts[0]:
+                    continue  # seule la livraison ≥ 1.500 l, comme sur petrol.lu
+                price = parse_price(cell_text(cells[col]))
                 if price is not None:
-                    found[wanted[label]] = (price, date_cols[-k])
-                    break
+                    prices[fuel] = check_range("guichet_lu", fuel, price)
 
-        if set(found) == set(wanted.values()):
-            prices = {f: check_range("carbu_lu", f, p) for f, (p, _) in found.items()}
-            dates = {f: d for f, (_, d) in found.items()}
-            return prices, dates
+    missing = [FUEL_LABELS[f] for f in GUICHET_ROWS if f not in prices]
+    if missing:
+        raise SourceError(f"Prix introuvables sur guichet.public.lu : {', '.join(missing)}")
+    return prices, {f: d for f in prices}
 
-    raise SourceError("Tableau des prix maximum introuvable ou incomplet sur carbu.com")
+
+PETROL_COLUMNS = (("sp98", lambda t: "98" in t), ("sp95", lambda t: "95" in t),
+                  ("diesel", lambda t: t == "diesel"), ("mazout", lambda t: "bts" in t))
 
 
 def parse_petrol_lu(html):
-    """Tableau « Prix maxima » : on lit la ligne TVAC la plus récente,
-    colonne « Gasoil chauff. BTS » repérée par son en-tête."""
+    """Secours. Tableau « Prix maxima » : on lit la ligne TVAC la plus récente, colonnes
+    Super 98, Super 95, Diesel et Gasoil chauff. BTS repérées par leur en-tête.
+    petrol.lu date ses lignes du jour de PUBLICATION (la veille) : le prix s'applique le
+    lendemain, comme l'indique la page du ministère (ex. ligne du 16/12 = « à partir du 17 »)."""
     soup = BeautifulSoup(html, "html.parser")
     container = soup.find("div", class_="prices-table")
     table = container.find("table") if container else soup.find("table")
@@ -368,33 +386,39 @@ def parse_petrol_lu(html):
         raise SourceError("Tableau des prix introuvable sur petrol.lu")
 
     rows = own_rows(table)
-    col = None
+    cols = {}
     for row in rows:
         cells = row.find_all(["th", "td"])
         if cells and "date" in cell_text(cells[0]).lower():
             for i, c in enumerate(cells):
-                if "bts" in cell_text(c).lower():
-                    col = i
+                t = cell_text(c).lower()
+                for fuel, match in PETROL_COLUMNS:
+                    if fuel not in cols and match(t):
+                        cols[fuel] = i
+                        break
             break
-    if col is None:
-        raise SourceError("Colonne « Gasoil chauff. BTS » introuvable sur petrol.lu")
+    missing = [FUEL_LABELS[f] for f, _ in PETROL_COLUMNS if f not in cols]
+    if missing:
+        raise SourceError(f"Colonnes introuvables sur petrol.lu : {', '.join(missing)}")
 
     best = None
     for row in rows:
         cells = row.find_all(["td", "th"])
-        if len(cells) <= col or cell_text(cells[-1]).upper() != "TVAC":
+        if len(cells) <= max(cols.values()) or cell_text(cells[-1]).upper() != "TVAC":
             continue
-        price = parse_price(cell_text(cells[col]))
-        if price is None:
+        values = {f: parse_price(cell_text(cells[i])) for f, i in cols.items()}
+        if any(v is None for v in values.values()):
             continue
         d = parse_date(cell_text(cells[0]))
         if best is None or (d and (best[0] is None or d > best[0])):
-            best = (d, price)
+            best = (d, values)
 
     if best is None:
-        raise SourceError("Ligne TVAC du mazout introuvable sur petrol.lu")
-    d, price = best
-    return {"mazout": check_range("petrol_lu", "mazout", price)}, {"mazout": d}
+        raise SourceError("Ligne TVAC des prix introuvable sur petrol.lu")
+    published, values = best
+    applies = published + timedelta(days=1) if published else None
+    return ({f: check_range("petrol_lu", f, v) for f, v in values.items()},
+            {f: applies for f in values})
 
 
 def parse_spf_be(html):
@@ -560,7 +584,7 @@ def bulletin_cell_date(cell):
     return None
 
 
-PARSERS = {"carbu_lu": parse_carbu_lu, "petrol_lu": parse_petrol_lu, "spf_be": parse_spf_be,
+PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu, "spf_be": parse_spf_be,
            "fr_stations": parse_fr_stations, "fr_fioul": parse_fr_fioul}
 
 
@@ -756,13 +780,16 @@ def update_source_health(cache, alerts, name, result, now):
         health["since"] = health["since"] or now.isoformat(timespec="seconds")
         health["last_error"] = str(result)
         log(f"  ❌ {source['label']} : {result} (échec n°{health['fails']})")
-        threshold = FR_FAIL_THRESHOLD if source.get("display_only") else FAIL_THRESHOLD
+        threshold = source.get("fail_threshold") or (FR_FAIL_THRESHOLD if source.get("display_only")
+                                                     else FAIL_THRESHOLD)
         if result.immediate or health["fails"] >= threshold:
             since = datetime.fromisoformat(health["since"])
             if result.immediate:
                 title = f"Prix aberrant sur {source['label']}"
             elif source.get("display_only"):
                 title = f"{source['label']} en échec ({health['fails']} tentatives d'affilée)"
+            elif minutes_between(since, now) >= 120:
+                title = f"{source['label']} en échec depuis {minutes_between(since, now) // 60} h"
             else:
                 title = f"{source['label']} en échec depuis {minutes_between(since, now)} min"
             body = (f"Source : {source['label']}\n"
@@ -770,8 +797,9 @@ def update_source_health(cache, alerts, name, result, now):
                     f"Premier échec : {fmt_dt(since)}\n"
                     f"Échecs consécutifs : {health['fails']}\n"
                     f"Dernière erreur : {result}\n\n"
-                    "Tant que ce problème dure, les prix de cette source ne sont plus mis à jour. "
-                    "Les autres sources continuent de fonctionner normalement.")
+                    + (source["relay"] if source.get("relay") else
+                       "Tant que ce problème dure, les prix de cette source ne sont plus mis à jour. "
+                       "Les autres sources continuent de fonctionner normalement."))
             alerts.open(f"source:{name}", title, body)
         return
 
@@ -966,7 +994,7 @@ def check_revived_chain(now):
 # La machine « lecture » télécharge et lit les sites, puis transmet uniquement des chiffres et des
 # dates. La machine « bot » (qui détient les secrets) ne touche jamais au contenu des sites : elle
 # revérifie chaque valeur reçue avant de s'en servir.
-SOURCE_FUELS = {"carbu_lu": CARBURANTS, "petrol_lu": ("mazout",), "spf_be": FUELS,
+SOURCE_FUELS = {"guichet_lu": FUELS, "petrol_lu": FUELS, "spf_be": FUELS,
                 "fr_stations": ("diesel", "diesel_a", "sp95", "sp95_a", "sp98", "sp98_a"),
                 "fr_fioul": ("mazout",)}
 LECTURE_FAIL_THRESHOLD = 6   # 6 passages d'affilée sans lecture (≈ 30 min) → alerte
@@ -1123,6 +1151,91 @@ def guard_jump(cache, alerts, now, country, fuel, previous, value):
     return False
 
 
+# ─── Luxembourg : source principale + secours ───
+LU_SOURCES = ("guichet_lu", "petrol_lu")
+
+
+def choose_lu(primary, backup, known):
+    """guichet.public.lu en priorité. petrol.lu seulement s'il ne répond pas, et jamais pour
+    revenir à un prix plus ancien que celui déjà connu (secours en retard → prix connu gardé)."""
+    if not isinstance(primary, SourceError):
+        return "guichet_lu", primary
+    if isinstance(backup, SourceError):
+        return None, None
+    prices, dates = backup
+    kept_p, kept_d = {}, {}
+    for fuel, value in prices.items():
+        known_date = known.get(fuel, {}).get("date")
+        if known_date and (dates.get(fuel) is None or dates[fuel] < known_date):
+            continue
+        kept_p[fuel], kept_d[fuel] = value, dates.get(fuel)
+    log("  ↪️ guichet.public.lu indisponible : prix du Luxembourg lus sur petrol.lu (secours)"
+        + ("" if len(kept_p) == len(prices) else " — valeurs en retard ignorées"))
+    return ("petrol_lu", (kept_p, kept_d)) if kept_p else (None, None)
+
+
+def update_lu_health(cache, alerts, ok, now):
+    """Alerte rapide (≈ 1 h) seulement si AUCUNE des deux sources du Luxembourg ne répond."""
+    health = cache["health"].setdefault("lu", new_health())
+    if ok:
+        if health["fails"]:
+            log(f"  ✅ Prix du Luxembourg de nouveau disponibles après {health['fails']} échec(s).")
+        cache["health"]["lu"] = new_health()
+        alerts.resolve("source:lu")
+        return
+    health["fails"] += 1
+    health["since"] = health["since"] or now.isoformat(timespec="seconds")
+    if health["fails"] >= FAIL_THRESHOLD:
+        since = datetime.fromisoformat(health["since"])
+        alerts.open("source:lu", f"Prix du Luxembourg indisponibles depuis {minutes_between(since, now)} min",
+                    "Ni guichet.public.lu (source principale) ni petrol.lu (secours) ne répondent.\n"
+                    f"Premier échec : {fmt_dt(since)}\n"
+                    "Les prix du Luxembourg ne sont plus mis à jour tant que ce problème dure. "
+                    "La Belgique et la France continuent normalement.")
+
+
+def track_lu_publications(cache, now, results):
+    """Mesure : heure à laquelle chaque nouveau prix apparaît sur guichet.public.lu et sur petrol.lu
+    (précision : un passage, soit 5 min). Résultats gardés dans le cache (« publications_lu »)."""
+    watch = cache.setdefault("pub_watch", {})
+    entries = cache.setdefault("publications_lu", [])
+    names = {"guichet_lu": "guichet.public.lu", "petrol_lu": "petrol.lu"}
+    for name in LU_SOURCES:
+        result = results.get(name)
+        if result is None or isinstance(result, SourceError):
+            continue
+        seen = watch.setdefault(name, {})
+        for fuel, value in result[0].items():
+            v = str(trunc3(value))
+            if seen.get(fuel) == v:
+                continue
+            first_reading = fuel not in seen
+            seen[fuel] = v
+            if first_reading:
+                continue  # première lecture : simple point de départ, pas un changement
+            entry = None
+            for e in reversed(entries):
+                other = e["guichet_lu"] or e["petrol_lu"]
+                if (e["carburant"] == fuel and e["prix"] == v and e[name] is None and other
+                        and minutes_between(datetime.fromisoformat(other), now) <= 72 * 60):
+                    entry = e
+                    break
+            if entry is None:
+                entry = {"carburant": fuel, "prix": v, "guichet_lu": None, "petrol_lu": None}
+                entries.append(entry)
+            entry[name] = now.isoformat(timespec="minutes")
+            label = f"{FUEL_LABELS[fuel]} {v} €"
+            if entry["guichet_lu"] and entry["petrol_lu"]:
+                g, pe = (datetime.fromisoformat(entry[k]) for k in LU_SOURCES)
+                gap = minutes_between(min(g, pe), max(g, pe))
+                first = "guichet.public.lu" if g <= pe else "petrol.lu"
+                verdict = "en même temps (même passage)" if gap == 0 else f"{first} en premier, {gap} min d'avance"
+                log(f"  ⏱️ {label} : guichet.public.lu à {g:%H:%M}, petrol.lu à {pe:%H:%M} → {verdict}")
+            else:
+                log(f"  ⏱️ Nouveau prix {label} vu en premier sur {names[name]} à {now:%H:%M}")
+    del entries[:-60]
+
+
 def finish(cache, alerts, now):
     check_revived_chain(now)
     alerts.flush()
@@ -1153,8 +1266,27 @@ def main():
         results = fetch_all(MAIN_SOURCES + ("fr_fioul",))
     fioul_result = results.pop("fr_fioul")
 
+    # Sources abandonnées (ex. carbu.com) : leurs incidents sont retirés SANS message « Résolu »
+    # (le problème n'est pas résolu : la source n'est simplement plus utilisée).
+    for key in [k for k in alerts.incidents if k.split(":", 1)[0] in ("source", "date")]:
+        name = key.split(":", 1)[1]
+        if name not in SOURCES and name != "lu":
+            log(f"  ℹ️ Source abandonnée « {name} » : son incident est retiré (plus utilisée).")
+            alerts.incidents.pop(key)
+    for name in [n for n in cache["health"] if n not in SOURCES and n not in ("ntfy", "lecture", "lu")]:
+        del cache["health"][name]
+
     for name, result in results.items():
         update_source_health(cache, alerts, name, result, now)
+
+    # Luxembourg : mesure des heures de publication, puis une seule source retenue.
+    track_lu_publications(cache, now, results)
+    lu_name, lu_result = choose_lu(results.pop("guichet_lu"), results.pop("petrol_lu"), cache["prices"]["lu"]
+                                   and {f: {"date": date.fromisoformat(e["date"]) if e.get("date") else None}
+                                        for f, e in cache["prices"]["lu"].items()})
+    update_lu_health(cache, alerts, lu_name is not None, now)
+    if lu_name:
+        results = {lu_name: lu_result, **results}
 
     # Surveillance du Bulletin pétrolier à chaque run (14 Ko), uniquement pour dater sa
     # publication. Un échec ici ne compte pas : seuls les échecs au moment des notifs comptent.
