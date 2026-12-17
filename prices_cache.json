@@ -5,7 +5,7 @@
   },
   "health": {
     "carbu_lu": {
-      "fails": 12,
+      "fails": 13,
       "last_error": "Site injoignable : 403 Client Error: Forbidden for url: https://carbu.com/luxembourg/index.php/prixmaximum",
       "since": "2026-12-17T10:05:15+01:00"
     },
@@ -25,9 +25,9 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x7c51098587a0>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
+      "since": "2026-12-17T11:05:22+01:00"
     },
     "spf_be": {
       "fails": 0,
