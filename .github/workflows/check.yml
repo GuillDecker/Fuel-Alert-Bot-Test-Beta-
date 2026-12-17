@@ -4,6 +4,12 @@ name: Fuel Price Checker
  
 # Chaîne auto-relancée : chaque run vérifie les prix, attend le prochain
 # multiple de 5 minutes, puis lance le run suivant.
+#
+# Sécurité (cloisonnement) : deux machines séparées.
+#  1. « lecture » : télécharge et lit les sites. Elle n'a AUCUN secret et ne peut rien modifier.
+#  2. « check »   : reçoit uniquement des chiffres et des dates, les revérifie, envoie les
+#                   notifs (elle seule a les secrets), sauvegarde et lance le run suivant.
+# Même si un site piraté exploitait une faille inconnue, il ne trouverait rien à voler.
 on:
   workflow_dispatch:
     inputs:
@@ -16,9 +22,7 @@ on:
         required: false
         default: ""
  
-permissions:
-  contents: write   # sauvegarde du cache
-  actions: write    # lancement du run suivant
+permissions: {}    # aucun droit par défaut : chaque machine reçoit seulement les siens
  
 # Un seul run à la fois : impossible d'avoir deux chaînes en parallèle.
 concurrency:
@@ -26,12 +30,45 @@ concurrency:
   cancel-in-progress: false
  
 jobs:
-  check:
+  lecture:
     runs-on: ubuntu-latest
-    timeout-minutes: 360   # maximum autorisé par GitHub (6 h)
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      resultats: ${{ steps.lire.outputs.resultats }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: 'pip install --require-hashes --only-binary=:all: -r requirements.txt'
+
+      - name: Lire les sites (sans aucun secret)
+        id: lire
+        run: python bot.py --lire
+
+  check:
+    needs: lecture
+    if: ${{ !cancelled() }}   # tourne même si la lecture a échoué : la chaîne ne s'arrête jamais
+    runs-on: ubuntu-latest
+    timeout-minutes: 360   # maximum autorisé par GitHub (6 h)
+    permissions:
+      contents: write   # sauvegarde du cache
+      actions: write    # lancement du run suivant
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false   # la clé d'écriture n'est donnée qu'à l'étape « Save cache »
  
       - name: Setup Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -50,14 +87,21 @@ jobs:
           MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
           REVIVED: ${{ inputs.revived }}
           LAST_SEEN: ${{ inputs.last_seen }}
+          RESULTATS_LECTURE: ${{ needs.lecture.outputs.resultats }}
         run: python bot.py
  
       - name: Save cache
         if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ -f prices_cache.json ] || exit 0
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Clé d'écriture fournie uniquement ici, le temps de l'envoi (jamais pendant la vérification).
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
           files="prices_cache.json"
           [ -f history.csv ] && files="$files history.csv"
           git add $files
