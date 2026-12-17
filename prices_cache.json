@@ -25,8 +25,8 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 1,
-      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x760adff07b30>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
+      "fails": 2,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x78afe4d3f800>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
       "since": "2026-12-17T08:15:12+01:00"
     },
     "spf_be": {
