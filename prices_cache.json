@@ -5,9 +5,9 @@
   },
   "health": {
     "carbu_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : 403 Client Error: Forbidden for url: https://carbu.com/luxembourg/index.php/prixmaximum",
+      "since": "2026-12-17T10:05:15+01:00"
     },
     "fr_fioul": {
       "fails": 0,
