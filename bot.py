@@ -30,6 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
+from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 # ─── Configuration ──────────────────────────────────────────────────
@@ -61,8 +62,19 @@ RETRY_DELAY = 5
 MAX_DOWNLOAD = 150 * 1024 * 1024  # large : l'export France complet (sans filtre) peut peser plusieurs dizaines de Mo
 MAX_XLSX_UNZIPPED = 50 * 1024 * 1024
 
-PRICE_MIN = Decimal("0.50")  # garde-fou anti-erreur de lecture
+PRICE_MIN = Decimal("0.50")  # filtre large des stations françaises isolées
 PRICE_MAX = Decimal("10.50")
+# Sécurité : fourchettes réalistes. Un prix en dehors (erreur de lecture ou site piraté)
+# est rejeté et déclenche une alerte immédiate.
+PRICE_RANGES = {"diesel": (Decimal("0.70"), Decimal("4.00")), "sp95": (Decimal("0.70"), Decimal("4.00")),
+                "sp98": (Decimal("0.70"), Decimal("4.00")), "mazout": (Decimal("0.40"), Decimal("3.00"))}
+# Sécurité : un prix qui bouge de plus de JUMP_LIMIT d'un coup n'est accepté qu'après avoir été
+# relu identique au moins JUMP_CONFIRM_MINUTES plus tard (plus gros écart réel observé : 0,119 €).
+JUMP_LIMIT = Decimal("0.35")
+JUMP_CONFIRM_MINUTES = 15
+# Sécurité : une date de validité hors de cette fenêtre est considérée comme illisible.
+DATE_PAST_DAYS = 365
+DATE_FUTURE_DAYS = 7
 
 FAIL_THRESHOLD = 12          # 12 runs consécutifs ≈ 1 h → alerte
 NTFY_FAIL_THRESHOLD = 3      # 3 notifs refusées d'affilée ≈ 15 min → alerte
@@ -192,13 +204,25 @@ def parse_date(text):
 
 
 def check_range(source, fuel, price):
-    if not (PRICE_MIN <= price <= PRICE_MAX):
+    low, high = PRICE_RANGES[fuel.removesuffix("_a")]
+    if not (low <= price <= high):
         raise SourceError(
             f"Prix {FUEL_LABELS[fuel]} hors fourchette sur {SOURCES[source]['label']} : "
-            f"{price} € (attendu entre {PRICE_MIN} € et {PRICE_MAX} €)",
+            f"{price} € (attendu entre {low} € et {high} €)",
             immediate=True,
         )
     return price
+
+
+def plausible_date(d, today=None):
+    """Date de validité crédible (pas d'année 2099 ni de date très ancienne), sinon None."""
+    if d is None:
+        return None
+    today = today or now_local().date()
+    if today - timedelta(days=DATE_PAST_DAYS) <= d <= today + timedelta(days=DATE_FUTURE_DAYS):
+        return d
+    log(f"  ⚠️ Date de validité invraisemblable ignorée : {d.isoformat()}")
+    return None
 
 
 def trunc3(value):
@@ -249,17 +273,39 @@ def read_limited(r):
         return b"".join(chunks)
 
 
+def site_of(url):
+    host = (urlparse(url).hostname or "").lower()
+    return ".".join(host.split(".")[-2:])
+
+
+def http_get(url, timeout, params):
+    """GET qui refuse toute redirection vers un autre site ou en clair (http)."""
+    site = site_of(url)
+    for _ in range(6):
+        r = requests.get(url, headers=HEADERS, timeout=timeout, params=params, stream=True,
+                         allow_redirects=False)
+        if not r.is_redirect:
+            return r
+        target = urljoin(r.url, r.headers.get("Location", ""))
+        r.close()
+        if urlparse(target).scheme != "https" or site_of(target) != site:
+            raise SourceError(f"Redirection refusée vers {urlparse(target).hostname or '?'} "
+                              f"(seul {site} est autorisé)")
+        url, params = target, None
+    raise SourceError("Trop de redirections")
+
+
 def fetch(url, timeout=REQUEST_TIMEOUT, params=None):
     last_error = None
     for attempt in range(1, REQUEST_ATTEMPTS + 1):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout, params=params, stream=True)
+            r = http_get(url, timeout, params)
             if r.status_code == 400 and params:
                 # Paramètre refusé par l'API : on retente sans filtre plutôt que d'échouer.
                 log(f"  ⚠️ Paramètres refusés par {url} — nouvelle tentative sans filtre.")
                 r.close()
                 params = None
-                r = requests.get(url, headers=HEADERS, timeout=timeout, stream=True)
+                r = http_get(url, timeout, None)
             r.raise_for_status()
             return read_limited(r)
         except requests.RequestException as e:
@@ -523,7 +569,8 @@ def fetch_source(name):
     try:
         raw = fetch(source["url"], timeout=source.get("timeout", REQUEST_TIMEOUT),
                     params=source.get("params"))
-        return PARSERS[name](raw)
+        prices, dates = PARSERS[name](raw)
+        return prices, {f: plausible_date(d) for f, d in dates.items()}
     except SourceError as e:
         return e
     except Exception as e:  # bug de parsing inattendu : traité comme un échec de source
@@ -539,7 +586,7 @@ def fetch_all(names):
 # ─── Cache ──────────────────────────────────────────────────────────
 def empty_cache():
     return {"version": 2, "prices": {"lu": {}, "be": {}, "fr": {}}, "health": {}, "incidents": {},
-            "fioul_watch": {}, "last_notif": {}}
+            "fioul_watch": {}, "last_notif": {}, "pending": {}}
 
 
 def load_cache():
@@ -915,12 +962,195 @@ def check_revived_chain(now):
         )
 
 
+# ─── Cloisonnement : les sites sont lus sur une machine SANS aucun secret ───
+# La machine « lecture » télécharge et lit les sites, puis transmet uniquement des chiffres et des
+# dates. La machine « bot » (qui détient les secrets) ne touche jamais au contenu des sites : elle
+# revérifie chaque valeur reçue avant de s'en servir.
+SOURCE_FUELS = {"carbu_lu": CARBURANTS, "petrol_lu": ("mazout",), "spf_be": FUELS,
+                "fr_stations": ("diesel", "diesel_a", "sp95", "sp95_a", "sp98", "sp98_a"),
+                "fr_fioul": ("mazout",)}
+LECTURE_FAIL_THRESHOLD = 6   # 6 passages d'affilée sans lecture (≈ 30 min) → alerte
+_RE_PRICE = re.compile(r"^\d{1,2}\.\d{1,6}$")
+_RE_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def serialize_results(results):
+    out = {}
+    for name, result in results.items():
+        if isinstance(result, SourceError):
+            out[name] = {"ok": False, "error": str(result)[:300], "immediate": bool(result.immediate)}
+        else:
+            prices, dates = result
+            out[name] = {"ok": True, "prices": {f: str(v) for f, v in prices.items()},
+                         "dates": {f: (d.isoformat() if d else None) for f, d in dates.items()}}
+    return {"v": 1, "sources": out}
+
+
+def deserialize_results(raw):
+    """Résultats de la machine « lecture », revérifiés un par un. None si inutilisables."""
+    if not raw or len(raw) > 100_000:
+        return None
+    try:
+        data = json.loads(raw)
+        sources = data["sources"] if data.get("v") == 1 else None
+        if not isinstance(sources, dict):
+            return None
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return None
+    today = now_local().date()
+    results = {}
+    for name, item in sources.items():
+        if name not in SOURCE_FUELS or not isinstance(item, dict):
+            continue
+        if not item.get("ok"):
+            msg = re.sub(r"[\x00-\x1f\x7f]", " ", str(item.get("error", "Échec de lecture")))[:300]
+            results[name] = SourceError(msg, immediate=item.get("immediate") is True)
+            continue
+        try:
+            prices, dates = {}, {}
+            for fuel, value in (item.get("prices") or {}).items():
+                if fuel not in SOURCE_FUELS[name] or not isinstance(value, str) or not _RE_PRICE.match(value):
+                    raise SourceError(f"Valeur transmise invalide pour {SOURCES[name]['label']}")
+                prices[fuel] = check_range(name, fuel, Decimal(value))
+            for fuel in prices:
+                d = (item.get("dates") or {}).get(fuel)
+                dates[fuel] = (plausible_date(date.fromisoformat(d), today)
+                               if isinstance(d, str) and _RE_DAY.match(d) else None)
+            if not prices:
+                raise SourceError(f"Aucun prix transmis pour {SOURCES[name]['label']}")
+            results[name] = (prices, dates)
+        except SourceError as e:
+            results[name] = e
+        except (ValueError, ArithmeticError):
+            results[name] = SourceError(f"Valeur transmise invalide pour {SOURCES[name]['label']}")
+    return results
+
+
+def needs_france(cache, results):
+    """La France n'est lue que si un prix LU/BE diffère du cache (donc notif possible)."""
+    for name in MAIN_SOURCES:
+        result = results.get(name)
+        if result is None or isinstance(result, SourceError):
+            continue
+        country = SOURCES[name]["country"]
+        for fuel, value in result[0].items():
+            known = cache["prices"][country].get(fuel)
+            if known is None or trunc3(Decimal(known["value"])) != trunc3(value):
+                return True
+    return False
+
+
+def lecture_main():
+    """Machine « lecture » : lit les sites et transmet les résultats. Aucun secret ici."""
+    log("Lecture des sites (machine sans secret)…")
+    cache = load_cache()
+    results = fetch_all(MAIN_SOURCES + ("fr_fioul",))
+    if needs_france(cache, results):
+        log("  Un prix a bougé : lecture de la France aussi.")
+        results.update(fetch_all(("fr_stations",)))
+    for name, result in results.items():
+        log(f"  {'❌' if isinstance(result, SourceError) else '✅'} {SOURCES[name]['label']}"
+            + (f" : {result}" if isinstance(result, SourceError) else ""))
+    payload = json.dumps(serialize_results(results), ensure_ascii=True, separators=(",", ":"))
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"resultats={payload}\n")
+    else:
+        print(payload)
+    return 0
+
+
+def update_lecture_health(cache, alerts, ok, now):
+    health = cache["health"].setdefault("lecture", new_health())
+    if ok:
+        if health["fails"]:
+            log(f"  ✅ La lecture des sites fonctionne de nouveau après {health['fails']} échec(s).")
+        cache["health"]["lecture"] = new_health()
+        alerts.resolve("lecture")
+        return
+    health["fails"] += 1
+    health["since"] = health["since"] or now.isoformat(timespec="seconds")
+    log(f"  ❌ Résultats de lecture indisponibles ce passage (échec n°{health['fails']}) — "
+        "prix précédents conservés.")
+    if health["fails"] >= LECTURE_FAIL_THRESHOLD:
+        alerts.open("lecture", "La lecture des sites ne fonctionne plus",
+                    f"La machine qui lit les sites n'a transmis aucun résultat utilisable depuis "
+                    f"{fmt_dt(health['since'])} ({health['fails']} passages d'affilée).\n"
+                    "Les prix ne sont plus mis à jour tant que ce problème dure. "
+                    "Regarde l'onglet Actions : l'étape « Lire les sites » est probablement en échec.")
+
+
+# ─── Garde-fou : un écart énorme doit être confirmé avant d'être annoncé ───
+FLAGS = {"lu": "🇱🇺", "be": "🇧🇪", "fr": "🇫🇷"}
+
+
+def guard_jump(cache, alerts, now, country, fuel, previous, value):
+    """True si la nouvelle valeur peut être acceptée maintenant. Un écart de plus de JUMP_LIMIT
+    n'est accepté qu'une fois relu identique au moins JUMP_CONFIRM_MINUTES plus tard."""
+    pending = cache.setdefault("pending", {})
+    key = f"{country}:{fuel}"
+    label = f"{FUEL_LABELS[fuel]} {FLAGS[country]}"
+    if previous is None or abs(value - previous) <= JUMP_LIMIT:
+        if pending.pop(key, None):
+            log(f"  ✅ Écart inhabituel non confirmé ({label}) : valeur revenue à la normale, ignoré.")
+            alerts.resolve(f"jump:{key}")
+        return True
+    entry = pending.get(key)
+    if entry and trunc3(Decimal(entry["value"])) == trunc3(value):
+        waited = minutes_between(datetime.fromisoformat(entry["first_seen"]), now)
+        if waited >= JUMP_CONFIRM_MINUTES:
+            del pending[key]
+            log(f"  ✅ Écart confirmé après {waited} min : {label} {fmt_price(previous)} → {fmt_price(value)}")
+            alerts.resolve(f"jump:{key}")
+            return True
+        log(f"  ⏳ Écart inhabituel en attente de confirmation ({waited}/{JUMP_CONFIRM_MINUTES} min) : "
+            f"{label} {fmt_price(previous)} → {fmt_price(value)}")
+        return False
+    pending[key] = {"value": str(value), "first_seen": now.isoformat(timespec="seconds")}
+    log(f"  ⏳ Écart inhabituel détecté : {label} {fmt_price(previous)} → {fmt_price(value)} — "
+        f"en attente de confirmation ({JUMP_CONFIRM_MINUTES} min).")
+    alerts.open(
+        f"jump:{key}",
+        f"Écart inhabituel : {label} {fmt_price(previous)} → {fmt_price(value)}",
+        f"Le prix {label} a bougé de plus de {fmt_price(JUMP_LIMIT)} d'un coup "
+        f"({fmt_price(previous)} → {fmt_price(value)}).\n"
+        f"Par sécurité (erreur du site ou site piraté), rien n'est annoncé tout de suite : le bot "
+        f"attend de relire la même valeur au moins {JUMP_CONFIRM_MINUTES} min plus tard.\n"
+        "Si elle se confirme, la notification partira normalement et tu recevras « Résolu ». "
+        "Tu n'as rien à faire.",
+    )
+    return False
+
+
+def finish(cache, alerts, now):
+    check_revived_chain(now)
+    alerts.flush()
+    save_cache(cache)
+    if alerts.any_open():
+        log(f"⚠️ Incident(s) en cours : {', '.join(i['title'] for i in alerts.incidents.values())}")
+        return 1
+    return 0
+
+
 def main():
     now = now_local()
     log("Vérification des prix…")
     cache = load_cache()
     alerts = Alerts(cache, now)
-    results = fetch_all(MAIN_SOURCES + ("fr_fioul",))
+    cloisonne = "RESULTATS_LECTURE" in os.environ
+    if cloisonne:
+        # Mode normal sur GitHub : les sites ont été lus par la machine « lecture ».
+        read = deserialize_results(os.environ.get("RESULTATS_LECTURE", ""))
+        update_lecture_health(cache, alerts, read is not None, now)
+        if read is None:
+            return finish(cache, alerts, now)
+        results = {n: read.get(n, SourceError("Source non transmise par la lecture"))
+                   for n in MAIN_SOURCES + ("fr_fioul",)}
+    else:
+        # Lancement manuel ou test : lecture directe.
+        read = None
+        results = fetch_all(MAIN_SOURCES + ("fr_fioul",))
     fioul_result = results.pop("fr_fioul")
 
     for name, result in results.items():
@@ -967,6 +1197,8 @@ def main():
                         for f, v in prices.items()))
         for fuel, value in prices.items():
             previous = old_values[country].get(fuel)
+            if not guard_jump(cache, alerts, now, country, fuel, previous, value):
+                continue  # écart énorme pas encore confirmé : ancien prix conservé
             if previous is None or trunc3(previous) != trunc3(value):
                 changed.append((country, fuel))
                 history_rows.append([
@@ -981,7 +1213,12 @@ def main():
         log(f"  🚨 Changement détecté : "
             + ", ".join(f"{c.upper()} {FUEL_LABELS[f]}" for c, f in changed))
         # La France n'est interrogée qu'au moment d'envoyer une notif (affichage seulement).
-        fr_results = fetch_all(("fr_stations",))
+        if cloisonne:
+            fr_results = {"fr_stations": read["fr_stations"]} if "fr_stations" in read else {}
+            if not fr_results:
+                log("  🇫🇷 Prix France non transmis ce passage — valeurs précédentes conservées.")
+        else:
+            fr_results = fetch_all(("fr_stations",))
         fr_results["fr_fioul"] = fioul_result
         for name, result in fr_results.items():
             update_source_health(cache, alerts, name, result, now)
@@ -992,7 +1229,8 @@ def main():
             log(f"  ✅ {SOURCES[name]['label']} : "
                 + ", ".join(f"{FUEL_LABELS[f]} {fmt_price(v)}" for f, v in prices.items()))
             for fuel, value in prices.items():
-                current["fr"][fuel] = {"value": value, "date": dates.get(fuel)}
+                if guard_jump(cache, alerts, now, "fr", fuel, old_values["fr"].get(fuel), value):
+                    current["fr"][fuel] = {"value": value, "date": dates.get(fuel)}
         mazout_fr = current["fr"].get("mazout")
         fioul_published = None
         if (mazout_fr and mazout_fr["date"] and watch.get("published")
@@ -1029,18 +1267,13 @@ def main():
             }
         append_history(history_rows)
 
-    check_revived_chain(now)
-    alerts.flush()
-    save_cache(cache)
-
-    if alerts.any_open():
-        log(f"⚠️ Incident(s) en cours : {', '.join(i['title'] for i in alerts.incidents.values())}")
-        return 1
-    return 0
+    return finish(cache, alerts, now)
 
 
 if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "--lire":
+        sys.exit(lecture_main())
     if arg == "--chain-error":
         send_alert_once(
             "La chaîne des 5 min n'arrive pas à lancer le run suivant",
