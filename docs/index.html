@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9eef6" id="theme-color">
 <!-- Sécurité : la page ne peut charger que ses propres fichiers et les prix du dépôt GitHub.
      Aucun script extérieur, aucun envoi de données, aucun formulaire. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-eLV8EGffdyVqgExUDEB/9qnKYQHa1RFYzX6HCELFw/E='; style-src 'sha256-9KNRrNd/aWM/iY+NzH2mVXeoJp37RRrwmYRk+QCC12I='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-eNbgoerEw2cqiN9R/tJT7atOO82vq2M2+c+ReIUMkuM='; style-src 'sha256-00IciZU/2GD/+4/5MsYI3VT38k0sVNuhIqPm2etURQ4='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <script>
   // Anti-« page piégée » : si un autre site essaie d'afficher cette page dans un cadre
@@ -50,23 +50,23 @@
   }
   :root[data-theme="dark"] {
       color-scheme: dark;
-      --bg-1: #0b1022;
-      --bg-2: #141028;
-      --glass: rgba(22, 28, 50, 0.42);
-      --glass-strong: rgba(30, 36, 60, 0.78);
-      --glass-border: rgba(255, 255, 255, 0.16);
-      --glass-edge: rgba(0, 0, 0, 0.35);
-      --glass-shadow: 0 14px 50px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
-      --sheen: rgba(255, 255, 255, 0.22);
-      --grid: rgba(255, 255, 255, 0.08);
+      --bg-1: #030406;
+      --bg-2: #08090e;
+      --glass: rgba(14, 16, 22, 0.55);
+      --glass-strong: rgba(18, 20, 27, 0.9);
+      --glass-border: rgba(255, 255, 255, 0.1);
+      --glass-edge: rgba(0, 0, 0, 0.6);
+      --glass-shadow: 0 14px 50px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.5);
+      --sheen: rgba(255, 255, 255, 0.12);
+      --grid: rgba(255, 255, 255, 0.07);
       --text-primary: #f1f4fb;
       --text-secondary: rgba(225, 232, 248, 0.62);
       --series-lu: #338ced;
       --series-be: #eb7a1c;
       --series-fr: #00a888;
       --series-fra: #dc2f4a;
-      --blob-a: 0.5;
-      --lines-a: 0.2;
+      --blob-a: 0.16;
+      --lines-a: 0.1;
     }
 
   * { box-sizing: border-box; }
@@ -995,7 +995,7 @@
     function swap() {
       root.setAttribute("data-theme", dark ? "dark" : "light");
       root.setAttribute("data-theme-pref", pref);
-      document.getElementById("theme-color").setAttribute("content", dark ? "#0b1022" : "#e9eef6");
+      document.getElementById("theme-color").setAttribute("content", dark ? "#030406" : "#e9eef6");
     }
     var changes = root.getAttribute("data-theme") !== (dark ? "dark" : "light");
     if (fromBtn && changes && document.startViewTransition && !REDUCED) {
