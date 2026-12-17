@@ -4,11 +4,6 @@
     "published": "2026-12-16"
   },
   "health": {
-    "carbu_lu": {
-      "fails": 83,
-      "last_error": "Site injoignable : 403 Client Error: Forbidden for url: https://carbu.com/luxembourg/index.php/prixmaximum",
-      "since": "2026-12-17T10:05:15+01:00"
-    },
     "fr_fioul": {
       "fails": 0,
       "last_error": null,
@@ -19,7 +14,17 @@
       "last_error": null,
       "since": null
     },
+    "guichet_lu": {
+      "fails": 0,
+      "last_error": null,
+      "since": null
+    },
     "lecture": {
+      "fails": 0,
+      "last_error": null,
+      "since": null
+    },
+    "lu": {
       "fails": 0,
       "last_error": null,
       "since": null
@@ -40,17 +45,7 @@
       "since": null
     }
   },
-  "incidents": {
-    "source:carbu_lu": {
-      "body": "Source : carbu.com (Luxembourg)\nAdresse : https://carbu.com/luxembourg/index.php/prixmaximum\nPremier échec : 17/12/2026 à 10:05\nÉchecs consécutifs : 12\nDernière erreur : Site injoignable : 403 Client Error: Forbidden for url: https://carbu.com/luxembourg/index.php/prixmaximum\n\nTant que ce problème dure, les prix de cette source ne sont plus mis à jour. Les autres sources continuent de fonctionner normalement.",
-      "last_sent": "2026-12-17T11:00:12+01:00",
-      "mail_sent": true,
-      "ntfy_sent": true,
-      "opened": "2026-12-17T11:00:12+01:00",
-      "reminder": false,
-      "title": "carbu.com (Luxembourg) en échec depuis 54 min"
-    }
-  },
+  "incidents": {},
   "last_notif": {
     "be": {
       "mazout": {
@@ -139,7 +134,7 @@
         "value": "1.700"
       },
       "mazout": {
-        "date": "2026-12-16",
+        "date": "2026-12-17",
         "value": "1.191"
       },
       "sp95": {
@@ -152,5 +147,20 @@
       }
     }
   },
+  "pub_watch": {
+    "guichet_lu": {
+      "diesel": "1.700",
+      "mazout": "1.191",
+      "sp95": "1.558",
+      "sp98": "1.677"
+    },
+    "petrol_lu": {
+      "diesel": "1.700",
+      "mazout": "1.191",
+      "sp95": "1.558",
+      "sp98": "1.677"
+    }
+  },
+  "publications_lu": [],
   "version": 2
 }
