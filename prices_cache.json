@@ -1,5 +1,5 @@
 {
-  "derniere_verification": "2026-12-19T00:00:44+01:00",
+  "derniere_verification": "2026-12-19T00:06:02+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-14",
     "published": "2026-12-16"
@@ -171,8 +171,8 @@
       "sp98": "1.677"
     },
     "petrol_lu": {
-      "diesel": "1.700",
-      "mazout": "1.191",
+      "diesel": "1.745",
+      "mazout": "1.234",
       "sp95": "1.558",
       "sp98": "1.677"
     }
@@ -181,13 +181,13 @@
     {
       "carburant": "diesel",
       "guichet_lu": "2026-12-19T00:00+01:00",
-      "petrol_lu": null,
+      "petrol_lu": "2026-12-19T00:06+01:00",
       "prix": "1.745"
     },
     {
       "carburant": "mazout",
       "guichet_lu": "2026-12-19T00:00+01:00",
-      "petrol_lu": null,
+      "petrol_lu": "2026-12-19T00:06+01:00",
       "prix": "1.234"
     }
   ],
