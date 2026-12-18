@@ -1,5 +1,5 @@
 {
-  "derniere_verification": "2026-12-19T00:10:36+01:00",
+  "derniere_verification": "2026-12-19T00:15:59+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-14",
     "published": "2026-12-16"
@@ -16,9 +16,9 @@
       "since": null
     },
     "guichet_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='guichet.public.lu', port=443): Max retries exceeded with url: /fr/citoyens/outils/prix-prod-petrol.html (Caused by ConnectTimeoutError(<HTTPSConnection(host='guichet.public.lu', port=443) at 0x7fe77a827170>, 'Connection to guichet.public.lu timed out. (co",
+      "since": "2026-12-19T00:15:59+01:00"
     },
     "lecture": {
       "fails": 0,
@@ -146,19 +146,19 @@
     },
     "lu": {
       "diesel": {
-        "date": "2026-12-19",
+        "date": "2026-12-20",
         "value": "1.745"
       },
       "mazout": {
-        "date": "2026-12-19",
+        "date": "2026-12-20",
         "value": "1.234"
       },
       "sp95": {
-        "date": "2026-12-19",
+        "date": "2026-12-20",
         "value": "1.558"
       },
       "sp98": {
-        "date": "2026-12-19",
+        "date": "2026-12-20",
         "value": "1.677"
       }
     }
