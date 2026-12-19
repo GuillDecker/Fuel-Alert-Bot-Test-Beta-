@@ -1,0 +1,83 @@
+name: Diagnostic L'essentiel
+
+# Test manuel : vérifie depuis une machine GitHub (comme le bot) que l'article des prix des carburants
+# de L'essentiel est accessible et lisible. Aucun secret, aucun droit sur le dépôt, rien n'est envoyé.
+# Onglet Actions → « Diagnostic L'essentiel » → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tester L'essentiel depuis GitHub
+        run: |
+          cat > test.py <<'PY'
+          import html, re, urllib.request, urllib.error
+
+          UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+          ADRESSES = {
+              "adresse actuelle": "https://www.lessentiel.lu/fr/story/"
+                                  "luxembourg-le-diesel-repart-a-la-hausse-dans-les-pompes-546755991442",
+              "ancienne adresse": "https://www.lessentiel.lu/fr/story/"
+                                  "au-luxembourg-l-essence-prend-a-son-tour-plus-de-3-centimes-546755991442",
+          }
+          LIGNE = r"(Essence\s*95|Essence\s*98|Diesel)\s*:\s*(\d[,.]\d{1,3})"
+
+          def texte(page):
+              page = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", page)
+              page = re.sub(r"(?s)<[^>]+>", " ", page)
+              return " ".join(html.unescape(page).split())
+
+          verdicts = []
+          for nom, url in ADRESSES.items():
+              print(f"\n===== {nom} =====")
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": UA, "Accept": "text/html,application/xhtml+xml",
+                  "Accept-Language": "fr-FR,fr;q=0.9"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      code, finale, entetes = r.status, r.geturl(), r.headers
+                      brut = r.read(5_000_000).decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  code, finale, entetes = e.code, url, e.headers
+                  brut = e.read(200_000).decode("utf-8", "replace")
+              except Exception as e:
+                  print(f"ÉCHEC de connexion : {type(e).__name__}: {e}")
+                  verdicts.append(False)
+                  continue
+              titre = re.search(r"(?is)<title>(.*?)</title>", brut)
+              titre = " ".join(html.unescape(titre.group(1)).split()) if titre else "?"
+              defi = bool(re.search(r"Just a moment|cf-chl|challenge-platform|captcha", brut, re.I))
+              print(f"code : {code} | serveur : {entetes.get('Server', '?')} | "
+                    f"Cloudflare : {'oui' if entetes.get('CF-Ray') else 'non'} | défi anti-robot : "
+                    f"{'OUI' if defi else 'non'} | taille : {len(brut)} car.")
+              print(f"adresse finale : {finale}")
+              print(f"titre : {titre}")
+              t = texte(brut)
+              m = re.search(r"Actualisé[^0-9]{0,20}(\d{1,2}\.?\s*\w+\.?\s*\d{4},?\s*\d{1,2}:\d{2})", t)
+              print(f"actualisé : {m.group(1) if m else 'non trouvé'}")
+              sections = list(re.finditer(r"Voici les prix affichés à partir d[ue]s?\s+([^:]{3,40}?)\s*:", t))
+              print(f"sections « Voici les prix affichés » trouvées dans le texte de la page : {len(sections)}")
+              def morceau(i):  # texte d'une section, coupé avant la section suivante
+                  fin = sections[i + 1].start() if i + 1 < len(sections) else len(t)
+                  return t[sections[i].end():min(fin, sections[i].end() + 260)]
+              for i, s in enumerate(sections[:2]):
+                  bout = morceau(i)
+                  prix = re.findall(LIGNE, bout)
+                  print(f"  → à partir du {s.group(1)} : "
+                        + (" | ".join(f"{n} {v}" for n, v in prix) or "aucun prix lu"))
+                  print(f"    texte brut : {bout[:200]}")
+              ok = code == 200 and not defi and bool(sections) and len(re.findall(LIGNE, morceau(0))) == 3
+              verdicts.append(ok)
+              print("VERDICT :", "✅ accessible et lisible" if ok else "❌ inaccessible ou illisible")
+
+          print("\n===== VERDICT FINAL =====")
+          print("✅ L'essentiel est utilisable par le bot depuis GitHub." if all(verdicts)
+                else "❌ L'essentiel n'est pas utilisable tel quel : envoie une capture de ce journal.")
+          PY
+          python3 test.py
