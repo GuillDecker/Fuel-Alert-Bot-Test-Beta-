@@ -1,5 +1,9 @@
 {
-  "derniere_verification": "2026-12-19T17:35:54+01:00",
+  "annonce_lu": {
+    "appliquees": {},
+    "ratees": 0
+  },
+  "derniere_verification": "2026-12-19T17:40:39+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-14",
     "published": "2026-12-16"
@@ -21,6 +25,11 @@
       "since": null
     },
     "lecture": {
+      "fails": 0,
+      "last_error": null,
+      "since": null
+    },
+    "lessentiel_lu": {
       "fails": 0,
       "last_error": null,
       "since": null
@@ -167,6 +176,11 @@
     "guichet_lu": {
       "diesel": "1.745",
       "mazout": "1.234",
+      "sp95": "1.558",
+      "sp98": "1.677"
+    },
+    "lessentiel_lu": {
+      "diesel": "1.745",
       "sp95": "1.558",
       "sp98": "1.677"
     },
