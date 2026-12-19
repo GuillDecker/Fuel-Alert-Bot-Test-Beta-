@@ -1,15 +1,16 @@
 name: Watchdog
- 
-# Filet de sécurité : si la chaîne des 5 minutes s'est arrêtée
-# (panne GitHub), il la relance.
+
+# Filet de sécurité : si la chaîne des 5 minutes s'est arrêtée (panne GitHub), il la relance
+# et le bot envoie l'alerte « Chaîne des 5 min interrompue ». Programmé toutes les 10 minutes,
+# mais GitHub le déclenche souvent en retard, voire pas du tout : c'est un secours, pas la chaîne.
 on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
- 
+
 permissions:
   actions: write
- 
+
 jobs:
   watchdog:
     runs-on: ubuntu-latest

@@ -1,15 +1,15 @@
 name: Test des alertes
 # Sécurité : chaque action GitHub est fixée à une version exacte (empreinte), pas à une étiquette
 # qui pourrait être déplacée : personne ne peut glisser du code modifié dans ce workflow.
- 
-# À lancer à la main uniquement : envoie un mail URGENT de test
-# et une alerte sur le canal technique ntfy.
+
+# À lancer à la main uniquement : envoie un mail URGENT de test et une alerte de test sur le
+# canal d'alertes ntfy (Beta : canal Beta ; principal : canal alertes).
 on:
   workflow_dispatch:
- 
+
 permissions:
   contents: read
- 
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -19,20 +19,20 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
- 
+
       - name: Setup Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
- 
+
       - name: Install dependencies
         run: 'pip install --require-hashes --only-binary=:all: -r requirements.txt'
- 
+
       - name: Envoyer les alertes de test
         env:
           NTFY_ALERT_URL: ${{ secrets.NTFY_ALERT_URL }}
           MAIL_ADDRESS: ${{ secrets.MAIL_ADDRESS }}
           MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
         run: python test_alert.py
- 
+

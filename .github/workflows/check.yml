@@ -1,15 +1,18 @@
 name: Fuel Price Checker
-# Sécurité : chaque action GitHub est fixée à une version exacte (empreinte), pas à une étiquette
-# qui pourrait être déplacée : personne ne peut glisser du code modifié dans ce workflow.
- 
-# Chaîne auto-relancée : chaque run vérifie les prix, attend le prochain
-# multiple de 5 minutes, puis lance le run suivant.
+
+# Chaîne auto-relancée toutes les 5 minutes : chaque run vérifie les prix, attend le prochain
+# multiple de 5 minutes, puis lance le run suivant (relances jusqu'à 5h30 si GitHub refuse).
 #
 # Sécurité (cloisonnement) : deux machines séparées.
-#  1. « lecture » : télécharge et lit les sites. Elle n'a AUCUN secret et ne peut rien modifier.
-#  2. « check »   : reçoit uniquement des chiffres et des dates, les revérifie, envoie les
-#                   notifs (elle seule a les secrets), sauvegarde et lance le run suivant.
+#  1. « lecture » : télécharge et lit les sites (L'essentiel, guichet.public.lu, petrol.lu,
+#                   SPF Économie, sources françaises). Elle n'a AUCUN secret et ne peut rien modifier.
+#  2. « check »   : reçoit uniquement des chiffres et des dates, les revérifie, envoie les notifs
+#                   et les alertes (elle seule a les secrets), sauvegarde le cache et l'historique
+#                   (lu par la page des graphiques), puis lance le run suivant.
 # Même si un site piraté exploitait une faille inconnue, il ne trouverait rien à voler.
+#
+# Sécurité : chaque action GitHub est fixée à une version exacte (empreinte), pas à une étiquette
+# qui pourrait être déplacée : personne ne peut glisser du code modifié dans ce workflow.
 on:
   workflow_dispatch:
     inputs:
@@ -21,14 +24,14 @@ on:
         description: "Usage interne (watchdog) — laisser vide"
         required: false
         default: ""
- 
+
 permissions: {}    # aucun droit par défaut : chaque machine reçoit seulement les siens
- 
+
 # Un seul run à la fois : impossible d'avoir deux chaînes en parallèle.
 concurrency:
   group: fuel-price-checker
   cancel-in-progress: false
- 
+
 jobs:
   lecture:
     runs-on: ubuntu-latest
@@ -69,27 +72,27 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false   # la clé d'écriture n'est donnée qu'à l'étape « Save cache »
- 
+
       - name: Setup Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
- 
+
       - name: Install dependencies
         run: 'pip install --require-hashes --only-binary=:all: -r requirements.txt'
- 
+
       - name: Run bot
         env:
-          NTFY_URL: ${{ secrets.NTFY_URL }}
-          NTFY_ALERT_URL: ${{ secrets.NTFY_ALERT_URL }}
+          NTFY_URL: ${{ secrets.NTFY_URL }}               # notifications de prix
+          NTFY_ALERT_URL: ${{ secrets.NTFY_ALERT_URL }}   # alertes (Beta : canal Beta ; principal : canal alertes)
           MAIL_ADDRESS: ${{ secrets.MAIL_ADDRESS }}
           MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
           REVIVED: ${{ inputs.revived }}
           LAST_SEEN: ${{ inputs.last_seen }}
           RESULTATS_LECTURE: ${{ needs.lecture.outputs.resultats }}
         run: python bot.py
- 
+
       - name: Save cache
         if: ${{ !cancelled() }}
         env:
@@ -102,22 +105,21 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
-          files="prices_cache.json"
-          [ -f history.csv ] && files="$files history.csv"
-          git add $files
+          git add prices_cache.json
+          if [ -f history.csv ]; then git add history.csv; fi   # historique lu par la page des graphiques
           if git diff --cached --quiet; then
             echo "Aucun changement à sauvegarder."
             exit 0
           fi
           git commit -m "chore: update prices cache"
-          for attempt in 1 2 3; do
+          for _ in 1 2 3; do
             if git push; then exit 0; fi
             echo "Push refusé, nouvelle tentative..."
             git pull --rebase
             sleep 5
           done
           exit 1
- 
+
       - name: Lancer le run suivant
         if: ${{ !cancelled() }}
         env:
