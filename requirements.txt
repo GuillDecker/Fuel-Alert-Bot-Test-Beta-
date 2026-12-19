@@ -1,6 +1,8 @@
 # Bibliothèques Python du bot, figées à une version exacte et vérifiées par empreinte (sha256) :
 # une version piégée publiée plus tard ne peut pas être installée à la place.
 # defusedxml : protège la lecture du fichier Excel du Bulletin pétrolier contre les pièges XML.
+# Bibliothèques demandées : requests, beautifulsoup4, openpyxl, defusedxml (les autres lignes sont
+# leurs dépendances ; « via -r requirements.in » renvoie à cette liste de départ).
 # Pour mettre à jour : regénérer ce fichier (uv pip compile --generate-hashes) puis tester dans la Beta.
 beautifulsoup4==4.15.0 \
     --hash=sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7 \

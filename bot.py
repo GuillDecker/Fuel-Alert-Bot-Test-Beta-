@@ -1,14 +1,32 @@
 #!/usr/bin/env python3
-"""Fuel Alert Bot — prix maximum des carburants au Luxembourg et en Belgique.
+"""Fuel Alert Bot — prix maximum des carburants au Luxembourg et en Belgique, comparés à la France.
+
+Vérification toutes les 5 min (chaîne de runs GitHub Actions, voir check.yml) : une notification
+ntfy part dès qu'un prix du Luxembourg ou de la Belgique change.
 
 Sources :
-  - guichet.public.lu    : diesel, SP95, SP98, mazout (Luxembourg, page officielle du ministère)
-  - petrol.lu            : les mêmes, en secours si guichet.public.lu ne répond pas
-  - SPF Économie         : diesel, SP95, SP98, mazout (Belgique)
-  - prix-carburants.gouv.fr : prix typique (médiane) hors autoroute (France)
-  - Bulletin pétrolier UE   : mazout, moyenne nationale hebdomadaire (France)
+  Luxembourg
+  - L'essentiel          : prix du lendemain annoncés la veille vers 18h (diesel, SP95, SP98)
+                           → notification dès l'annonce
+  - guichet.public.lu    : page officielle du ministère (diesel, SP95, SP98, mazout), à jour à minuit
+                           → confirme l'annonce, ou la corrige (notification « Correction »)
+  - petrol.lu            : secours si guichet.public.lu ne répond pas
+  Belgique
+  - SPF Économie         : diesel, SP95, SP98, mazout
+  France (affichage seulement : ne déclenche jamais de notification)
+  - prix-carburants.gouv.fr : prix typique (médiane) hors autoroute et sur autoroute
+  - Bulletin pétrolier UE   : mazout, moyenne nationale hebdomadaire
 
-La France est affichée à titre de comparaison : elle ne déclenche jamais de notification.
+Notification : « Hausse / Baisse de … » au changement, « Stable - Hausse / Baisse de … le JJ/MM »
+dans la notification suivante (rappel), puis « Stable ».
+
+Canaux (secrets du dépôt) :
+  - NTFY_URL                         : notifications de prix (Beta : canal Beta ; principal : canal des amis)
+  - NTFY_ALERT_URL + mail « URGENT » : alertes techniques (Beta : canal Beta ; principal : canal alertes)
+
+Sécurité : les sites sont lus sur une machine sans aucun secret (cloisonnement) ; chaque prix est
+revérifié (fourchettes réalistes, écart de plus de 35 c confirmé 15 min plus tard) ; les secrets
+n'apparaissent jamais dans les journaux ni dans le cache.
 Chaque source est indépendante : si l'une tombe, les autres continuent.
 """
 
@@ -39,8 +57,8 @@ BASE_DIR = Path(__file__).resolve().parent
 CACHE_FILE = BASE_DIR / "prices_cache.json"
 HISTORY_FILE = BASE_DIR / "history.csv"
 
-NTFY_URL = os.environ.get("NTFY_URL", "").strip()
-NTFY_ALERT_URL = os.environ.get("NTFY_ALERT_URL", "").strip()
+NTFY_URL = os.environ.get("NTFY_URL", "").strip()              # notifications de prix
+NTFY_ALERT_URL = os.environ.get("NTFY_ALERT_URL", "").strip()  # alertes techniques (Beta : canal Beta ; principal : canal alertes)
 MAIL_ADDRESS = os.environ.get("MAIL_ADDRESS", "").strip()
 MAIL_APP_PASSWORD = os.environ.get("MAIL_APP_PASSWORD", "").replace(" ", "").strip()
 
@@ -69,7 +87,7 @@ PRICE_MAX = Decimal("10.50")
 PRICE_RANGES = {"diesel": (Decimal("0.70"), Decimal("4.00")), "sp95": (Decimal("0.70"), Decimal("4.00")),
                 "sp98": (Decimal("0.70"), Decimal("4.00")), "mazout": (Decimal("0.40"), Decimal("3.00"))}
 # Sécurité : un prix qui bouge de plus de JUMP_LIMIT d'un coup n'est accepté qu'après avoir été
-# relu identique au moins JUMP_CONFIRM_MINUTES plus tard (plus gros écart réel observé : 0,119 €).
+# relu identique au moins JUMP_CONFIRM_MINUTES plus tard (erreur de site ou site piraté).
 JUMP_LIMIT = Decimal("0.35")
 JUMP_CONFIRM_MINUTES = 15
 # Sécurité : une date de validité hors de cette fenêtre est considérée comme illisible.
@@ -92,7 +110,8 @@ FUEL_LABELS = {"diesel": "Diesel", "sp95": "SP95", "sp98": "SP98", "mazout": "Ma
                "diesel_a": "Diesel autoroute", "sp95_a": "SP95 autoroute", "sp98_a": "SP98 autoroute"}
 
 SOURCES = {
-    # Luxembourg : la page officielle du ministère de l'Économie en priorité, petrol.lu en secours.
+    # Luxembourg : annonce de L'essentiel la veille vers 18h, puis page officielle du ministère
+    # (référence, à jour à minuit), petrol.lu en secours du ministère.
     # (carbu.com abandonné le 17/12/2026 : il bloque désormais les machines de GitHub.)
     "guichet_lu": {
         "label": "guichet.public.lu (Luxembourg, ministère)",
@@ -107,6 +126,15 @@ SOURCES = {
         "country": "lu",
         "fail_threshold": 288,   # ≈ 24 h : c'est le secours, guichet.public.lu reste la source principale
         "relay": "guichet.public.lu reste la source principale : les notifications du Luxembourg continuent.",
+    },
+    "lessentiel_lu": {
+        # Annonce des prix du lendemain vers 18h (l'État ne les affiche qu'à minuit). Un seul article,
+        # complété à chaque changement : le numéro final reste le même quel que soit le titre.
+        "label": "L'essentiel (Luxembourg, annonce de la veille)",
+        "url": "https://www.lessentiel.lu/fr/story/luxembourg-le-diesel-repart-a-la-hausse-dans-les-pompes-546755991442",
+        "country": "lu",
+        # Seuil normal (12 passages ≈ 1 h) : alerte rapide, même si rien ne casse sans lui.
+        "relay": "Le site de l'État prend le relais : les prix du Luxembourg arrivent à minuit au lieu de 18h.",
     },
     "spf_be": {
         "label": "SPF Économie (Belgique)",
@@ -134,8 +162,8 @@ SOURCES = {
     },
 }
 
-MAIN_SOURCES = ("guichet_lu", "petrol_lu", "spf_be")   # déclenchent les notifs
-FR_SOURCES = ("fr_stations", "fr_fioul")             # affichage seulement
+MAIN_SOURCES = ("guichet_lu", "petrol_lu", "lessentiel_lu", "spf_be")   # déclenchent les notifs
+FR_SOURCES = ("fr_stations", "fr_fioul")                                  # affichage seulement
 
 
 class SourceError(Exception):
@@ -322,6 +350,7 @@ def fetch(url, timeout=REQUEST_TIMEOUT, params=None):
     raise SourceError(f"Site injoignable : {last_error}")
 
 
+# ─── Lecture des pages : une fonction par source ────────────────────
 MOIS_FR = {"janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
            "juillet": 7, "août": 8, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
            "décembre": 12, "decembre": 12}
@@ -377,8 +406,10 @@ PETROL_COLUMNS = (("sp98", lambda t: "98" in t), ("sp95", lambda t: "95" in t),
 def parse_petrol_lu(html):
     """Secours. Tableau « Prix maxima » : on lit la ligne TVAC la plus récente, colonnes
     Super 98, Super 95, Diesel et Gasoil chauff. BTS repérées par leur en-tête.
-    petrol.lu date ses lignes du jour de PUBLICATION (la veille) : le prix s'applique le
-    lendemain, comme l'indique la page du ministère (ex. ligne du 16/12 = « à partir du 17 »)."""
+    La date d'une ligne est le jour où ses prix s'appliquent (mesuré le 19/12/2026 : ligne du
+    19/12 apparue à 00h06, prix valables le 19/12). petrol.lu n'ajoute une ligne qu'à chaque
+    changement, alors que le ministère redate sa page chaque jour : ses dates sont donc souvent
+    plus anciennes, ce qui est normal."""
     soup = BeautifulSoup(html, "html.parser")
     container = soup.find("div", class_="prices-table")
     table = container.find("table") if container else soup.find("table")
@@ -415,10 +446,70 @@ def parse_petrol_lu(html):
 
     if best is None:
         raise SourceError("Ligne TVAC des prix introuvable sur petrol.lu")
-    published, values = best
-    applies = published + timedelta(days=1) if published else None
+    applies, values = best
     return ({f: check_range("petrol_lu", f, v) for f, v in values.items()},
             {f: applies for f in values})
+
+
+JOURS_FR = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+ANNONCE_RE = re.compile(r"Voici les prix affichés à partir d[ue]s?\s+(?:(lundi|mardi|mercredi|jeudi|vendredi|"
+                        r"samedi|dimanche)\s+)?(\d{1,2})(?:er)?\s+([a-zéû]+)(?:\s+(\d{4}))?\s*:", re.I)
+ANNONCE_FUELS = {"sp95": r"Essence\s*95", "sp98": r"Essence\s*98", "diesel": r"Diesel"}
+
+
+def annonce_date(weekday, day, month_name, year, today):
+    """Date d'une section (« samedi 19 décembre »), année déduite : la plus proche d'aujourd'hui.
+    Le jour de la semaine doit correspondre : une faute de frappe sur la date invalide la section."""
+    month = MOIS_FR.get(month_name.lower())
+    if month is None:
+        return None
+    candidates = []
+    for y in ([int(year)] if year else (today.year - 1, today.year, today.year + 1)):
+        try:
+            candidates.append(date(y, month, int(day)))
+        except ValueError:
+            pass
+    if not candidates:
+        return None
+    d = min(candidates, key=lambda c: abs((c - today).days))
+    if weekday and JOURS_FR[d.weekday()] != weekday.lower():
+        return None
+    return d
+
+
+def parse_lessentiel_lu(html, today=None):
+    """Article de L'essentiel complété à chaque changement : « Voici les prix affichés à partir du
+    samedi 19 décembre: Essence 95: 1,558 (stable) Essence 98: 1,677 Diesel: 1,745 euro ».
+    On garde la section à la date la plus récente, avec ses 3 prix, chacun présent une seule fois."""
+    today = today or now_local().date()
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    text = " ".join(soup.get_text(" ").split())
+    sections = list(ANNONCE_RE.finditer(text))
+    if not sections:
+        raise SourceError("Aucune section « Voici les prix affichés à partir du … » sur L'essentiel")
+    best = None
+    for i, m in enumerate(sections):
+        d = annonce_date(m.group(1), m.group(2), m.group(3), m.group(4), today)
+        if d is None:
+            continue
+        end = sections[i + 1].start() if i + 1 < len(sections) else len(text)
+        chunk = text[m.end():min(end, m.end() + 400)]
+        prices = {}
+        for fuel, label in ANNONCE_FUELS.items():
+            found = re.findall(label + r"\s*:\s*(\d)[,.](\d{2,3})(?!\d)", chunk, re.I)
+            if len(found) != 1:
+                break
+            units, decimals = found[0]
+            prices[fuel] = Decimal(f"{units}.{decimals}")
+        if len(prices) == len(ANNONCE_FUELS) and (best is None or d > best[0]):
+            best = (d, prices)
+    if best is None:
+        raise SourceError("Aucune section complète et correctement datée sur L'essentiel")
+    d, prices = best
+    return ({f: check_range("lessentiel_lu", f, v) for f, v in prices.items()},
+            {f: d for f in prices})
 
 
 def parse_spf_be(html):
@@ -584,7 +675,8 @@ def bulletin_cell_date(cell):
     return None
 
 
-PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu, "spf_be": parse_spf_be,
+PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu,
+           "lessentiel_lu": parse_lessentiel_lu, "spf_be": parse_spf_be,
            "fr_stations": parse_fr_stations, "fr_fioul": parse_fr_fioul}
 
 
@@ -629,7 +721,7 @@ def load_cache():
             data["prices"].setdefault(country, {})
         return data
 
-    # Ancien format (version actuellement en prod) : {"lu": {...}, "be": {...}}
+    # Très ancien format (V1, avant octobre 2026) : {"lu": {...}, "be": {...}}
     cache = empty_cache()
     for country in ("lu", "be"):
         for fuel, value in (data.get(country) or {}).items():
@@ -647,7 +739,8 @@ def save_cache(cache):
 
 
 def append_history(rows):
-    """Journal des changements détectés : sert à mesurer les heures de publication."""
+    """Historique des prix (history.csv), lu par la page des graphiques. Écrit seulement après
+    l'envoi de la notification : le site ne montre jamais un prix avant la notification."""
     if not rows:
         return
     new_file = not HISTORY_FILE.exists()
@@ -704,14 +797,20 @@ def send_mail(subject, body):
 
 
 def send_alert_once(title, body):
-    """Alerte ponctuelle (pas d'incident suivi) : mail + canal technique."""
+    """Alerte ponctuelle (pas d'incident suivi) : mail + canal d'alertes."""
     send_mail(f"URGENT !!!! Fuel Alert Bot — {title}", body)
     send_ntfy(NTFY_ALERT_URL, f"🔧 {title}", body, priority="urgent", tags="warning")
 
 
+def send_info(title, body):
+    """Simple information sur le canal d'alertes (pas d'incident suivi, pas de mail)."""
+    ok, _ = send_ntfy(NTFY_ALERT_URL, f"ℹ️ {title}", body, priority="default", tags="information_source")
+    return ok
+
+
 class Alerts:
-    """Incidents suivis dans le cache : une alerte à l'ouverture, un rappel toutes
-    les 24 h, un message « Résolu » à la fermeture."""
+    """Incidents suivis dans le cache (mail + canal d'alertes) : une alerte à l'ouverture, un rappel
+    toutes les 24 h, un message « Résolu » à la fermeture."""
 
     def __init__(self, cache, now):
         self.incidents = cache["incidents"]
@@ -901,26 +1000,32 @@ def variation(new, old):
     return f"📈 Hausse de +{delta:.3f}€" if delta > 0 else f"📉 Baisse de {abs(delta):.3f}€"
 
 
-def price_line(flag, entry, old, changed, recall=None):
-    """recall : changement annoncé dans la notif précédente, répété une seule fois
-    (au cas où cette notif se serait perdue en route vers les téléphones)."""
+def price_line(flag, entry, old, changed, recall=None, corrected=None):
+    """Notif du changement : « Baisse de … ». Notif suivante : « Stable - Baisse de … le 18/12 »
+    (rappel, au cas où la première se serait perdue). Notif d'après : « Stable ».
+    corrected : prix annoncé précédemment (L'essentiel) et corrigé par le prix officiel
+    → « ✏️ Correction : 1.745€ (au lieu de 1.754€) »."""
     if entry is None:
         return f"{flag} n/d"
     value = entry["value"]
+    if corrected is not None and changed:
+        return f"{flag} ✏️ Correction : {fmt_price(value)} (au lieu de {fmt_price(corrected)})"
     if old is None:
         status = "🆕 Nouveau"
     elif changed:
         status = variation(value, old)
     elif recall and trunc3(Decimal(recall["new"])) == trunc3(value):
-        status = variation(value, Decimal(recall["old"]))
-        if recall.get("date"):
-            status += f" le {fmt_date(date.fromisoformat(recall['date']))}"
+        when = f" le {fmt_date(date.fromisoformat(recall['date']))}" if recall.get("date") else ""
+        if recall.get("correction"):
+            status = f"⚖️ Stable - ✏️ Correction{when}"
+        else:
+            status = f"⚖️ Stable - {variation(value, Decimal(recall['old']))}{when}"
     else:
         status = "⚖️ Stable"
     return f"{flag} {fmt_price(value)} ({status})"
 
 
-def notif_changes(current, old_values, changed):
+def notif_changes(current, old_values, changed, corrections=None):
     """Changements annoncés par une notif, gardés pour le rappel dans la suivante."""
     record = {"lu": {}, "be": {}, "fr": {}}
     keys = [(c, f) for c, f in changed if old_values[c].get(f) is not None]
@@ -932,14 +1037,19 @@ def notif_changes(current, old_values, changed):
             "new": str(entry["value"]),
             "date": entry["date"].isoformat() if entry.get("date") else None,
         }
+        if (country, fuel) in (corrections or {}):
+            record[country][fuel]["correction"] = True
     return record
 
 
-def build_notification(current, old_values, changed, fioul_published=None, recalls=None):
-    recalls = recalls or {}
+def build_notification(current, old_values, changed, fioul_published=None, recalls=None, corrections=None):
+    recalls, corrections = recalls or {}, corrections or {}
     lu_changed = any(country == "lu" for country, _ in changed)
     be_changed = any(country == "be" for country, _ in changed)
-    if lu_changed and be_changed:
+    only_corrections = lu_changed and all(k in corrections for k in changed if k[0] == "lu")
+    if only_corrections and not be_changed:
+        subtitle = "✏️ 🇱🇺 Correction du prix annoncé précédemment"
+    elif lu_changed and be_changed:
         subtitle = "🇱🇺🇧🇪 Les deux pays changent leurs prix !"
     elif lu_changed:
         subtitle = "🇱🇺 Le Luxembourg change ses prix !"
@@ -960,7 +1070,8 @@ def build_notification(current, old_values, changed, fioul_published=None, recal
         for country, flag in (("lu", "🇱🇺"), ("be", "🇧🇪")):
             lines.append(price_line(flag, entries[country], old_values[country].get(fuel),
                                     (country, fuel) in changed,
-                                    recalls.get(country, {}).get(fuel)))
+                                    recalls.get(country, {}).get(fuel),
+                                    corrections.get((country, fuel))))
         lines.extend(fr_lines(fuel, current["fr"], old_values["fr"], recalls.get("fr", {})))
         lines.append("")
 
@@ -970,7 +1081,7 @@ def build_notification(current, old_values, changed, fioul_published=None, recal
     return "⛽️ Alerte Carburants", "\n".join(lines).strip()
 
 
-# ─── Programme principal ────────────────────────────────────────────
+# ─── Chaîne des 5 min ───────────────────────────────────────────────
 def check_revived_chain(now):
     """Si le watchdog a dû relancer la chaîne, on prévient (sauf premier démarrage)."""
     if os.environ.get("REVIVED") != "true":
@@ -994,7 +1105,7 @@ def check_revived_chain(now):
 # La machine « lecture » télécharge et lit les sites, puis transmet uniquement des chiffres et des
 # dates. La machine « bot » (qui détient les secrets) ne touche jamais au contenu des sites : elle
 # revérifie chaque valeur reçue avant de s'en servir.
-SOURCE_FUELS = {"guichet_lu": FUELS, "petrol_lu": FUELS, "spf_be": FUELS,
+SOURCE_FUELS = {"guichet_lu": FUELS, "petrol_lu": FUELS, "lessentiel_lu": CARBURANTS, "spf_be": FUELS,
                 "fr_stations": ("diesel", "diesel_a", "sp95", "sp95_a", "sp98", "sp98_a"),
                 "fr_fioul": ("mazout",)}
 LECTURE_FAIL_THRESHOLD = 6   # 6 passages d'affilée sans lecture (≈ 30 min) → alerte
@@ -1151,8 +1262,10 @@ def guard_jump(cache, alerts, now, country, fuel, previous, value):
     return False
 
 
-# ─── Luxembourg : source principale + secours ───
+# ─── Luxembourg : annonce (L'essentiel), référence (ministère), secours (petrol.lu) ───
 LU_SOURCES = ("guichet_lu", "petrol_lu")
+ANNONCE_MAX_DAYS = 2        # une annonce vaut pour aujourd'hui, demain ou après-demain, jamais au-delà
+ANNONCE_MISS_ALERT = 3      # 3 changements officiels d'affilée sans annonce → l'article n'est plus suivi
 
 
 def choose_lu(primary, backup, known):
@@ -1174,8 +1287,111 @@ def choose_lu(primary, backup, known):
     return ("petrol_lu", (kept_p, kept_d)) if kept_p else (None, None)
 
 
+def keep_known_lu(result, known):
+    """Jamais revenir à un prix plus ancien que celui déjà connu (ex. le ministère pas encore à jour
+    à minuit alors que l'annonce de la veille est déjà appliquée)."""
+    if result is None:
+        return None
+    prices, dates = result
+    kept_p, kept_d = {}, {}
+    for fuel, value in prices.items():
+        known_date = known.get(fuel, {}).get("date")
+        if known_date and dates.get(fuel) and dates[fuel] < known_date:
+            continue
+        kept_p[fuel], kept_d[fuel] = value, dates.get(fuel)
+    return (kept_p, kept_d) if kept_p else None
+
+
+def apply_lu_announcement(cache, alerts, official, annonce, known, today):
+    """Essence 95/98 et diesel : l'annonce de L'essentiel (vers 18h la veille) est prise quand elle
+    porte sur une date PLUS RÉCENTE que celle du ministère. À minuit, le ministère affiche la même
+    date : il redevient la référence. Prix identique → rien n'est envoyé ; prix différent → notif
+    « Correction ». Renvoie (prix officiels restants, prix annoncés retenus, corrections,
+    carburants dont le nouveau prix officiel n'avait pas été annoncé)."""
+    off_p, off_d = official if official else ({}, {})
+    if isinstance(annonce, SourceError) or annonce is None:
+        ann_p, ann_d = {}, {}
+    else:
+        ann_p, ann_d = annonce
+    used_p, used_d = {}, {}
+    for fuel, value in ann_p.items():
+        d = ann_d.get(fuel)
+        if d is None or not (today <= d <= today + timedelta(days=ANNONCE_MAX_DAYS)):
+            continue
+        known_date = known.get(fuel, {}).get("date")
+        if known_date and d < known_date:
+            continue
+        if fuel in off_p and off_d.get(fuel) and off_d[fuel] >= d:
+            continue  # le ministère affiche déjà ce jour-là : c'est lui qui fait foi
+        used_p[fuel], used_d[fuel] = value, d
+
+    # Suivi des annonces : prix annoncés retenus, corrections, prix officiels non annoncés.
+    watch = cache.setdefault("annonce_lu", {"ratees": 0})
+    applied = watch.setdefault("appliquees", {})
+    cached = cache["prices"]["lu"]
+    for fuel in used_p:
+        applied[fuel] = {"value": str(used_p[fuel]), "date": used_d[fuel].isoformat()}
+    for fuel in CARBURANTS:
+        if fuel in used_p and (fuel not in cached or Decimal(cached[fuel]["value"]) != used_p[fuel]):
+            if watch["ratees"]:
+                log("  ✅ L'essentiel annonce de nouveau les prix à l'avance.")
+            watch["ratees"] = 0
+            alerts.resolve("annonce:lessentiel_lu")
+            break
+    corrections, unannounced = {}, []
+    for fuel in CARBURANTS:
+        if fuel not in off_p or fuel in used_p or fuel not in cached:
+            continue
+        if trunc3(Decimal(cached[fuel]["value"])) == trunc3(off_p[fuel]):
+            continue
+        d = off_d.get(fuel)
+        a = applied.get(fuel)
+        if a and d and a["date"] == d.isoformat() and trunc3(Decimal(a["value"])) == trunc3(Decimal(cached[fuel]["value"])):
+            corrections[("lu", fuel)] = Decimal(a["value"])
+            log(f"  ✏️ {FUEL_LABELS[fuel]} : prix officiel {fmt_price(off_p[fuel])} au lieu de {fmt_price(Decimal(a['value']))} "
+                "annoncé par L'essentiel — le prix officiel corrige l'annonce.")
+            continue
+        unannounced.append(fuel)   # message envoyé seulement après la notif (jamais pour un prix en quarantaine)
+
+    rest_p = {f: v for f, v in off_p.items() if f not in used_p}
+    rest_d = {f: off_d.get(f) for f in rest_p}
+    return ((rest_p, rest_d) if rest_p else None), ((used_p, used_d) if used_p else None), corrections, unannounced
+
+
+def report_unannounced(cache, alerts, current, fuels, annonce_ko):
+    """Après une notif envoyée : nouveau prix officiel du Luxembourg que L'essentiel n'avait pas
+    annoncé → message sur le canal d'alertes ; 3 fois de suite → alerte « n'annonce plus »."""
+    watch = cache.setdefault("annonce_lu", {"ratees": 0})
+    for fuel in fuels:
+        entry = current["lu"][fuel]
+        d = entry["date"]
+        change = f"{fuel}:{trunc3(entry['value'])}:{d}"
+        if watch.get("dernier") == change:
+            continue
+        watch["dernier"] = change
+        watch["ratees"] += 1
+        log(f"  ⏱️ {FUEL_LABELS[fuel]} : nouveau prix officiel non annoncé à l'avance "
+            f"({watch['ratees']} fois d'affilée).")
+        if watch["ratees"] >= ANNONCE_MISS_ALERT:
+            alerts.open("annonce:lessentiel_lu",
+                        "L'essentiel n'annonce plus les prix du Luxembourg",
+                        f"Les {watch['ratees']} derniers changements de prix du Luxembourg n'avaient pas été "
+                        "annoncés la veille par L'essentiel. L'article suivi a peut-être été remplacé par un "
+                        f"nouveau.\nAdresse suivie : {SOURCES['lessentiel_lu']['url']}\n\n"
+                        "Les notifications du Luxembourg continuent normalement, mais à minuit (site de "
+                        "l'État) au lieu de 18h.")
+        else:
+            send_info("Prix du Luxembourg non annoncé par L'essentiel",
+                      f"{FUEL_LABELS[fuel]} {fmt_price(entry['value'])} dès le {fmt_date(d)} : ce prix n'avait pas "
+                      "été annoncé la veille par L'essentiel" + (" (site injoignable)." if annonce_ko else ".")
+                      + "\nLa notification part quand même, grâce au site de l'État."
+                      f"\n(Alerte si cela arrive {ANNONCE_MISS_ALERT} fois de suite.)")
+        break  # un seul message par passage
+
+
 def update_lu_health(cache, alerts, ok, now):
-    """Alerte rapide (≈ 1 h) seulement si AUCUNE des deux sources du Luxembourg ne répond."""
+    """Alerte rapide (≈ 1 h) si NI le ministère NI petrol.lu ne répondent (sans eux, plus de prix
+    officiels du Luxembourg ; L'essentiel n'est qu'une annonce)."""
     health = cache["health"].setdefault("lu", new_health())
     if ok:
         if health["fails"]:
@@ -1194,13 +1410,15 @@ def update_lu_health(cache, alerts, ok, now):
                     "La Belgique et la France continuent normalement.")
 
 
+PUB_SOURCES = {"lessentiel_lu": "L'essentiel", "guichet_lu": "guichet.public.lu", "petrol_lu": "petrol.lu"}
+
+
 def track_lu_publications(cache, now, results):
-    """Mesure : heure à laquelle chaque nouveau prix apparaît sur guichet.public.lu et sur petrol.lu
-    (précision : un passage, soit 5 min). Résultats gardés dans le cache (« publications_lu »)."""
+    """Mesure : heure à laquelle chaque nouveau prix apparaît sur L'essentiel, guichet.public.lu et
+    petrol.lu (précision : un passage, soit 5 min). Résultats gardés dans le cache (« publications_lu »)."""
     watch = cache.setdefault("pub_watch", {})
     entries = cache.setdefault("publications_lu", [])
-    names = {"guichet_lu": "guichet.public.lu", "petrol_lu": "petrol.lu"}
-    for name in LU_SOURCES:
+    for name in PUB_SOURCES:
         result = results.get(name)
         if result is None or isinstance(result, SourceError):
             continue
@@ -1215,27 +1433,22 @@ def track_lu_publications(cache, now, results):
                 continue  # première lecture : simple point de départ, pas un changement
             entry = None
             for e in reversed(entries):
-                other = e["guichet_lu"] or e["petrol_lu"]
-                if (e["carburant"] == fuel and e["prix"] == v and e[name] is None and other
-                        and minutes_between(datetime.fromisoformat(other), now) <= 72 * 60):
+                others = [e[k] for k in PUB_SOURCES if k != name and e.get(k)]
+                if (e["carburant"] == fuel and e["prix"] == v and not e.get(name) and others
+                        and minutes_between(datetime.fromisoformat(min(others)), now) <= 72 * 60):
                     entry = e
                     break
             if entry is None:
-                entry = {"carburant": fuel, "prix": v, "guichet_lu": None, "petrol_lu": None}
+                entry = {"carburant": fuel, "prix": v, **{k: None for k in PUB_SOURCES}}
                 entries.append(entry)
             entry[name] = now.isoformat(timespec="minutes")
-            label = f"{FUEL_LABELS[fuel]} {v} €"
-            if entry["guichet_lu"] and entry["petrol_lu"]:
-                g, pe = (datetime.fromisoformat(entry[k]) for k in LU_SOURCES)
-                gap = minutes_between(min(g, pe), max(g, pe))
-                first = "guichet.public.lu" if g <= pe else "petrol.lu"
-                verdict = "en même temps (même passage)" if gap == 0 else f"{first} en premier, {gap} min d'avance"
-                log(f"  ⏱️ {label} : guichet.public.lu à {g:%H:%M}, petrol.lu à {pe:%H:%M} → {verdict}")
-            else:
-                log(f"  ⏱️ Nouveau prix {label} vu en premier sur {names[name]} à {now:%H:%M}")
+            seen_at = sorted((datetime.fromisoformat(entry[k]), PUB_SOURCES[k]) for k in PUB_SOURCES if entry.get(k))
+            log(f"  ⏱️ {FUEL_LABELS[fuel]} {v} € : "
+                + ", ".join(f"{site} à {t:%d/%m %H:%M}" for t, site in seen_at))
     del entries[:-60]
 
 
+# ─── Programme principal ────────────────────────────────────────────
 def finish(cache, alerts, now):
     # Heure du passage, lue par l'encadré « État du bot » de la page des graphiques.
     cache["derniere_verification"] = now.isoformat(timespec="seconds")
@@ -1281,14 +1494,25 @@ def main():
     for name, result in results.items():
         update_source_health(cache, alerts, name, result, now)
 
-    # Luxembourg : mesure des heures de publication, puis une seule source retenue.
+    # Luxembourg : mesure des heures de publication, puis choix des prix (ministère ou petrol.lu).
     track_lu_publications(cache, now, results)
-    lu_name, lu_result = choose_lu(results.pop("guichet_lu"), results.pop("petrol_lu"), cache["prices"]["lu"]
-                                   and {f: {"date": date.fromisoformat(e["date"]) if e.get("date") else None}
-                                        for f, e in cache["prices"]["lu"].items()})
+    known_lu = {f: {"date": date.fromisoformat(e["date"]) if e.get("date") else None}
+                for f, e in cache["prices"]["lu"].items()}
+    lu_name, lu_result = choose_lu(results.pop("guichet_lu"), results.pop("petrol_lu"), known_lu)
     update_lu_health(cache, alerts, lu_name is not None, now)
-    if lu_name:
-        results = {lu_name: lu_result, **results}
+    # Essence et diesel : l'annonce de la veille (L'essentiel, ~18h) passe devant tant que le
+    # ministère n'affiche pas encore ce jour-là ; à minuit, le ministère confirme ou corrige.
+    lu_annonce_ko = isinstance(results.get("lessentiel_lu"), SourceError)
+    lu_result, annonce, corrections, unannounced = apply_lu_announcement(cache, alerts, keep_known_lu(lu_result, known_lu),
+                                               results.pop("lessentiel_lu", None), known_lu, now.date())
+    lu = {}
+    if annonce:
+        log("  📣 Prix annoncés pour le " + fmt_date(next(iter(annonce[1].values())))
+            + " par L'essentiel : " + ", ".join(f"{FUEL_LABELS[f]} {fmt_price(v)}" for f, v in annonce[0].items()))
+        lu["lessentiel_lu"] = annonce
+    if lu_name and lu_result:
+        lu[lu_name] = lu_result
+    results = {**lu, **results}
 
     # Surveillance du Bulletin pétrolier à chaque run (14 Ko), uniquement pour dater sa
     # publication. Un échec ici ne compte pas : seuls les échecs au moment des notifs comptent.
@@ -1344,7 +1568,7 @@ def main():
 
     commit_prices = True
     if changed:
-        log(f"  🚨 Changement détecté : "
+        log("  🚨 Changement détecté : "
             + ", ".join(f"{c.upper()} {FUEL_LABELS[f]}" for c, f in changed))
         # La France n'est interrogée qu'au moment d'envoyer une notif (affichage seulement).
         if cloisonne:
@@ -1370,14 +1594,17 @@ def main():
         if (mazout_fr and mazout_fr["date"] and watch.get("published")
                 and watch.get("bulletin_date") == mazout_fr["date"].isoformat()):
             fioul_published = date.fromisoformat(watch["published"])
+        corrections = {k: v for k, v in corrections.items() if k in changed}
         title, message = build_notification(current, old_values, changed, fioul_published,
-                                            cache.get("last_notif"))
+                                            cache.get("last_notif"), corrections)
         ok, error = send_ntfy(NTFY_URL, title, message, priority="high",
                               tags="fuelpump,rotating_light", click=GRAPH_URL)
         update_ntfy_health(cache, alerts, ok, error, now)
         if ok:
             log(f"  ✅ Notification envoyée : {title}")
-            cache["last_notif"] = notif_changes(current, old_values, changed)
+            cache["last_notif"] = notif_changes(current, old_values, changed, corrections)
+            report_unannounced(cache, alerts, current,
+                               [f for f in unannounced if ("lu", f) in changed], lu_annonce_ko)
             # La France entre aussi dans l'historique (pour la page des graphiques).
             for key in fr_changed_keys(current["fr"], old_values["fr"]):
                 entry = current["fr"][key]

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Test manuel de la France : télécharge les deux sources officielles et affiche
-les prix calculés. N'envoie aucune notification et ne modifie pas le cache."""
+"""Test manuel de la France : télécharge les deux sources officielles (stations hors autoroute et
+sur autoroute, Bulletin pétrolier pour le mazout) et affiche les prix calculés, avec l'aperçu des
+lignes France d'une notification. N'envoie aucune notification et ne modifie pas le cache.
+Lancé par le workflow « Test France »."""
 
 import sys
 
@@ -25,7 +27,7 @@ for name in bot.FR_SOURCES:
 print("\n── Aperçu des lignes France dans une notif ──")
 print(bot.fr_date_line(current))
 for fuel in bot.FUELS:
-    for line in bot.fr_lines(fuel, current, {}):
+    for line in bot.fr_lines(fuel, current, {}, {}):
         print(line)
 
 print("\nRésultat :", "✅ les deux sources françaises fonctionnent" if ok else "❌ au moins une source a échoué")
