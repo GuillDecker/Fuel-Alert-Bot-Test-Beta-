@@ -3,7 +3,7 @@
     "appliquees": {},
     "ratees": 0
   },
-  "derniere_verification": "2026-12-20T07:46:41+01:00",
+  "derniere_verification": "2026-12-20T07:51:37+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-14",
     "published": "2026-12-16"
@@ -45,8 +45,8 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 1,
-      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x7f531828af30>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
+      "fails": 2,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x7f0f18956930>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
       "since": "2026-12-20T07:46:41+01:00"
     },
     "spf_be": {
