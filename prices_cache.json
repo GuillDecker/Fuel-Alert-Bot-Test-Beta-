@@ -3,7 +3,7 @@
     "appliquees": {},
     "ratees": 0
   },
-  "derniere_verification": "2026-12-21T15:10:59+01:00",
+  "derniere_verification": "2026-12-21T15:16:20+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-14",
     "published": "2026-12-16"
@@ -20,9 +20,9 @@
       "since": null
     },
     "guichet_lu": {
-      "fails": 1,
-      "last_error": "Site injoignable : HTTPSConnectionPool(host='guichet.public.lu', port=443): Max retries exceeded with url: /fr/citoyens/outils/prix-prod-petrol.html (Caused by ConnectTimeoutError(<HTTPSConnection(host='guichet.public.lu', port=443) at 0x7f8ac4442f30>, 'Connection to guichet.public.lu timed out. (co",
-      "since": "2026-12-21T15:10:59+01:00"
+      "fails": 0,
+      "last_error": null,
+      "since": null
     },
     "lecture": {
       "fails": 0,
@@ -45,9 +45,9 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x7f6ccce2ac60>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
+      "since": "2026-12-21T15:16:20+01:00"
     },
     "spf_be": {
       "fails": 0,
