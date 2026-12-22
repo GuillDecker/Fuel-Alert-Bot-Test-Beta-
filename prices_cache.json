@@ -4,7 +4,7 @@
     "dernier": "sp95:1.583:2026-12-22",
     "ratees": 1
   },
-  "derniere_verification": "2026-12-22T12:06:23+01:00",
+  "derniere_verification": "2026-12-22T12:10:42+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-14",
     "published": "2026-12-16"
@@ -46,9 +46,9 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 2,
-      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Read timed out. (read timeout=20)",
-      "since": "2026-12-22T12:01:02+01:00"
+      "fails": 0,
+      "last_error": null,
+      "since": null
     },
     "spf_be": {
       "fails": 0,
