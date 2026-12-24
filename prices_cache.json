@@ -4,7 +4,7 @@
     "dernier": "sp95:1.583:2026-12-22",
     "ratees": 1
   },
-  "derniere_verification": "2026-12-24T08:55:40+01:00",
+  "derniere_verification": "2026-12-24T09:01:11+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-21",
     "published": "2026-12-23"
@@ -46,9 +46,9 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x7fefa2d5f020>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
+      "since": "2026-12-24T09:01:11+01:00"
     },
     "spf_be": {
       "fails": 0,
@@ -60,46 +60,36 @@
   "last_notif": {
     "be": {
       "mazout": {
-        "date": "2026-12-24",
-        "new": "1.2137",
-        "old": "1.1799"
-      },
-      "sp95": {
-        "date": "2026-12-24",
-        "new": "1.8080",
-        "old": "1.7700"
-      },
-      "sp98": {
-        "date": "2026-12-24",
-        "new": "1.8880",
-        "old": "1.8440"
+        "date": "2026-12-25",
+        "new": "1.1860",
+        "old": "1.2137"
       }
     },
     "fr": {
       "diesel": {
-        "date": "2026-12-23",
-        "new": "1.892",
-        "old": "1.89"
+        "date": "2026-12-24",
+        "new": "1.899",
+        "old": "1.892"
+      },
+      "mazout": {
+        "date": "2026-12-21",
+        "new": "1.46119",
+        "old": "1.47144"
       },
       "sp95": {
-        "date": "2026-12-23",
-        "new": "1.869",
-        "old": "1.867"
+        "date": "2026-12-24",
+        "new": "1.873",
+        "old": "1.869"
       },
       "sp95_a": {
-        "date": "2026-12-23",
-        "new": "1.992",
-        "old": "2.011"
+        "date": "2026-12-24",
+        "new": "1.994",
+        "old": "1.992"
       },
       "sp98": {
-        "date": "2026-12-23",
-        "new": "1.975",
-        "old": "1.971"
-      },
-      "sp98_a": {
-        "date": "2026-12-23",
-        "new": "2.107",
-        "old": "2.126"
+        "date": "2026-12-24",
+        "new": "1.979",
+        "old": "1.975"
       }
     },
     "lu": {}
@@ -108,49 +98,49 @@
   "prices": {
     "be": {
       "diesel": {
-        "date": "2026-12-24",
+        "date": "2026-12-25",
         "value": "2.0930"
       },
       "mazout": {
-        "date": "2026-12-24",
-        "value": "1.2137"
+        "date": "2026-12-25",
+        "value": "1.1860"
       },
       "sp95": {
-        "date": "2026-12-24",
+        "date": "2026-12-25",
         "value": "1.8080"
       },
       "sp98": {
-        "date": "2026-12-24",
+        "date": "2026-12-25",
         "value": "1.8880"
       }
     },
     "fr": {
       "diesel": {
-        "date": "2026-12-23",
-        "value": "1.892"
+        "date": "2026-12-24",
+        "value": "1.899"
       },
       "diesel_a": {
-        "date": "2026-12-23",
+        "date": "2026-12-24",
         "value": "2.139"
       },
       "mazout": {
-        "date": "2026-12-14",
-        "value": "1.47144"
+        "date": "2026-12-21",
+        "value": "1.46119"
       },
       "sp95": {
-        "date": "2026-12-23",
-        "value": "1.869"
+        "date": "2026-12-24",
+        "value": "1.873"
       },
       "sp95_a": {
-        "date": "2026-12-23",
-        "value": "1.992"
+        "date": "2026-12-24",
+        "value": "1.994"
       },
       "sp98": {
-        "date": "2026-12-23",
-        "value": "1.975"
+        "date": "2026-12-24",
+        "value": "1.979"
       },
       "sp98_a": {
-        "date": "2026-12-23",
+        "date": "2026-12-24",
         "value": "2.107"
       }
     },
