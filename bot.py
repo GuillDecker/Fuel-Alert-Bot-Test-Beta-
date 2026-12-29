@@ -753,14 +753,13 @@ def append_history(rows):
 
 
 # ─── Envois ─────────────────────────────────────────────────────────
-def send_ntfy(url, title, message, priority="high", tags="", click=""):
-    """Retourne (succès, erreur). click : page ouverte quand on touche la notif."""
+def send_ntfy(url, title, message, priority="high", tags=""):
+    """Retourne (succès, erreur). Aucun lien « Click » : toucher la notif ouvre toujours l'app ntfy
+    (la page des graphiques reste un lien secondaire, en bas du message)."""
     if not url:
         log(f"⚠️ Canal ntfy non configuré — message non envoyé :\n{title}\n{message}")
         return True, None
     headers = {"Title": title.encode("utf-8"), "Priority": priority, "Tags": tags}
-    if click:
-        headers["Click"] = click
     try:
         r = requests.post(
             url,
@@ -1598,7 +1597,7 @@ def main():
         title, message = build_notification(current, old_values, changed, fioul_published,
                                             cache.get("last_notif"), corrections)
         ok, error = send_ntfy(NTFY_URL, title, message, priority="high",
-                              tags="fuelpump,rotating_light", click=GRAPH_URL)
+                              tags="fuelpump,rotating_light")
         update_ntfy_health(cache, alerts, ok, error, now)
         if ok:
             log(f"  ✅ Notification envoyée : {title}")
