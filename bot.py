@@ -477,36 +477,92 @@ def annonce_date(weekday, day, month_name, year, today):
     return d
 
 
+SECTION_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})\s+(lu|ma|me|je|ve|sa|di)\.?\s+(\d{1,2}):(\d{2})", re.I)
+JOURS_ABR = ("lu", "ma", "me", "je", "ve", "sa", "di")
+LENDEMAIN_RE = r"\bminuit\b|\bdemain\b"
+
+
+def annonce_prices(chunk):
+    """Prix d'une section (« Essence 95: 1,583 », « Diesel: 1,745 euro »). Un carburant absent
+    n'est simplement pas annoncé ; cité deux fois ou avec un prix illisible → section douteuse (None)."""
+    prices = {}
+    for fuel, label in ANNONCE_FUELS.items():
+        found = re.findall(label + r"\s*:\s*(\d)[,.](\d{2,3})(?!\d)", chunk, re.I)
+        cited = len(re.findall(label + r"\s*:", chunk, re.I))
+        if len(found) > 1 or cited != len(found):
+            return None  # cité deux fois, ou cité avec un prix illisible (« 17,45 ») : section douteuse
+        if found:
+            units, decimals = found[0]
+            prices[fuel] = Decimal(f"{units}.{decimals}")
+    return prices or None
+
+
 def parse_lessentiel_lu(html, today=None):
-    """Article de L'essentiel complété à chaque changement : « Voici les prix affichés à partir du
-    samedi 19 décembre: Essence 95: 1,558 (stable) Essence 98: 1,677 Diesel: 1,745 euro ».
-    On garde la section à la date la plus récente, avec ses 3 prix, chacun présent une seule fois."""
+    """Article de L'essentiel complété à chaque changement de prix. Chaque mise à jour est une
+    section qui commence par sa date et son heure de publication (« 21.12.2026 lu 17:59 »), suivie
+    d'un texte et de la liste des prix (« Essence 95: 1,583 (+ 2,5 centimes) »).
+    Jour où les prix s'appliquent :
+      1. la phrase « Voici les prix affichés à partir du samedi 19 décembre » quand elle existe ;
+      2. sinon le lendemain de la publication, si le texte le dit (« dès minuit », « demain »).
+    Le texte de présentation change d'une fois à l'autre (le 21/12, pas de phrase « Voici les prix… ») :
+    seuls la date de la section et la liste des prix sont indispensables.
+    On garde la section qui s'applique le plus tard ; un carburant absent n'est pas annoncé.
+    Si la mise à jour la plus récente (moins d'un jour) est illisible, la source est en échec :
+    une alerte part au lieu de garder en silence l'ancienne section."""
     today = today or now_local().date()
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript"]):
         tag.decompose()
     text = " ".join(soup.get_text(" ").split())
-    sections = list(ANNONCE_RE.finditer(text))
-    if not sections:
-        raise SourceError("Aucune section « Voici les prix affichés à partir du … » sur L'essentiel")
     best = None
-    for i, m in enumerate(sections):
-        d = annonce_date(m.group(1), m.group(2), m.group(3), m.group(4), today)
-        if d is None:
+    newest = None   # (date et heure de publication, section lue correctement ?)
+    heads = list(SECTION_RE.finditer(text))
+    for i, h in enumerate(heads):
+        try:
+            published = date(int(h.group(3)), int(h.group(2)), int(h.group(1)))
+            stamp = datetime(published.year, published.month, published.day, int(h.group(5)), int(h.group(6)))
+        except ValueError:
             continue
-        end = sections[i + 1].start() if i + 1 < len(sections) else len(text)
-        chunk = text[m.end():min(end, m.end() + 400)]
-        prices = {}
-        for fuel, label in ANNONCE_FUELS.items():
-            found = re.findall(label + r"\s*:\s*(\d)[,.](\d{2,3})(?!\d)", chunk, re.I)
-            if len(found) != 1:
-                break
-            units, decimals = found[0]
-            prices[fuel] = Decimal(f"{units}.{decimals}")
-        if len(prices) == len(ANNONCE_FUELS) and (best is None or d > best[0]):
+        if JOURS_ABR[published.weekday()] != h.group(4).lower():
+            continue  # jour de la semaine incohérent avec la date : section ignorée
+        if newest is None or stamp > newest[0]:
+            newest = (stamp, False)
+        end = heads[i + 1].start() if i + 1 < len(heads) else min(len(text), h.end() + 1500)
+        chunk = text[h.end():end]
+        m = ANNONCE_RE.search(chunk)
+        if m:
+            d = annonce_date(m.group(1), m.group(2), m.group(3), m.group(4), published)
+            prices_part = chunk[m.end():]
+        elif re.search(LENDEMAIN_RE, chunk, re.I):
+            d = published + timedelta(days=1)
+            prices_part = chunk
+        else:
+            continue  # date d'application introuvable : rien n'est deviné
+        if d is None or not (published <= d <= published + timedelta(days=ANNONCE_MAX_DAYS)):
+            continue
+        prices = annonce_prices(prices_part[:600])
+        if not prices:
+            continue
+        if newest[0] == stamp:
+            newest = (stamp, True)
+        if best is None or d > best[0]:
             best = (d, prices)
+    if newest and not newest[1] and newest[0].date() >= today - timedelta(days=1):
+        # Nouvelle mise à jour de l'article que le bot n'arrive pas à lire (format changé ?) :
+        # échec de la source → alerte au bout d'1 h, au lieu de garder en silence l'ancienne section.
+        raise SourceError(f"Nouvelle mise à jour de L'essentiel ({newest[0]:%d/%m à %H:%M}) illisible : "
+                          "le format de l'article a peut-être changé")
+    if not heads:
+        # Secours si les dates de section disparaissaient : phrases « Voici les prix affichés… ».
+        sections = list(ANNONCE_RE.finditer(text))
+        for i, m in enumerate(sections):
+            d = annonce_date(m.group(1), m.group(2), m.group(3), m.group(4), today)
+            end = sections[i + 1].start() if i + 1 < len(sections) else len(text)
+            prices = annonce_prices(text[m.end():min(end, m.end() + 600)])
+            if d and prices and (best is None or d > best[0]):
+                best = (d, prices)
     if best is None:
-        raise SourceError("Aucune section complète et correctement datée sur L'essentiel")
+        raise SourceError("Aucune section datée avec des prix lisibles sur L'essentiel")
     d, prices = best
     return ({f: check_range("lessentiel_lu", f, v) for f, v in prices.items()},
             {f: d for f in prices})
