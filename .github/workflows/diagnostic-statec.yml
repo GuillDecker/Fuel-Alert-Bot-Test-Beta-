@@ -13,26 +13,31 @@ permissions: {}
 jobs:
   diagnostic:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 6
     steps:
       - name: Tester le STATEC depuis GitHub
         run: |
           cat > test.py <<'PY'
-          import json, urllib.parse, urllib.request, urllib.error
+          import json, time, urllib.parse, urllib.request, urllib.error
+          from concurrent.futures import ThreadPoolExecutor
+          START = time.monotonic()
 
           BASE = "https://lustat.statec.lu/rest"
           UA = {"User-Agent": "Fuel-Alert-Bot (diagnostic)", "Accept": "application/json"}
           FLOWS = {"diesel": "DSD_PRIX_ESSENCE@DF_E5302", "SP95 / SP98": "DSD_PRIX_ESSENCE@DF_E5301"}
 
-          def get(url):
+          def get(url, timeout=20):
               req = urllib.request.Request(url, headers=UA)
+              t = time.monotonic()
               try:
-                  with urllib.request.urlopen(req, timeout=40) as r:
-                      return r.status, r.read(8_000_000).decode("utf-8", "replace")
+                  with urllib.request.urlopen(req, timeout=timeout) as r:
+                      out = r.status, r.read(8_000_000).decode("utf-8", "replace")
               except urllib.error.HTTPError as e:
-                  return e.code, e.read(2000).decode("utf-8", "replace")
+                  out = e.code, e.read(2000).decode("utf-8", "replace")
               except Exception as e:
-                  return None, f"{type(e).__name__}: {e}"
+                  out = None, f"{type(e).__name__}: {e}"
+              get.last = time.monotonic() - t
+              return out
 
           def series(flow, extra=""):
               """{(carburant, date) : prix} pour les observations renvoyées."""
@@ -54,16 +59,22 @@ jobs:
               return code, out, ""
 
           print("===== 1. Accès depuis GitHub =====")
+          reachable = False
           for label, flow in FLOWS.items():
               code, obs, err = series(flow)
-              print(f"{label} : code {code}" + (f" | erreur : {err}" if obs is None else ""))
+              reachable = reachable or obs is not None
+              print(f"{label} : code {code} en {get.last:.1f} s" + (f" | erreur : {err}" if obs is None else ""))
               if obs:
                   for (name, day), v in sorted(obs.items(), key=lambda x: x[0][1])[-6:]:
                       print(f"   {name} {day} : {v}")
 
+          if not reachable:
+              print("\n❌ Le STATEC ne répond pas depuis GitHub : inutile d'aller plus loin.")
+              raise SystemExit(0)
+
           print("\n===== 2. Le mazout est-il disponible ? =====")
-          code, body = get(f"{BASE}/dataflow/LU1/all/latest?detail=allstubs")
-          print(f"liste des jeux de données : code {code}")
+          code, body = get(f"{BASE}/dataflow/LU1/all/latest?detail=allstubs", timeout=40)
+          print(f"liste des jeux de données : code {code} en {get.last:.1f} s")
           if code == 200:
               try:
                   flows = json.loads(body)["data"]["dataflows"]
@@ -85,14 +96,19 @@ jobs:
                          "18T23:00", "19T00:00", "19T00:30", "19T06:00", "19T09:00", "19T12:00",
                          "21T12:00", "21T16:00", "21T17:00", "21T17:30", "21T18:00", "21T19:00", "21T21:00",
                          "21T23:00", "22T00:00", "22T00:30", "22T06:00", "22T09:00", "22T12:00", "23T12:00"]
+              def ask(job):
+                  flow, wanted, m = job
+                  code, obs, err = series(flow, "&updatedAfter=" + urllib.parse.quote(f"2026-12-{m}:00+01:00"))
+                  if obs is None and code != 404:
+                      return f"pas de réponse ({code} {err[:60]})"
+                  return "OUI (ajouté plus tard)" if obs and any(day == wanted for (_, day) in obs) else "non (déjà là)"
               for label, flow, wanted in (("Diesel 1,745 du 19/12", FLOWS["diesel"], "2026-12-19"),
                                           ("SP95 / SP98 du 22/12", FLOWS["SP95 / SP98"], "2026-12-22")):
                   print(f"\n{label} : renvoyé si « mis à jour après … » ?")
-                  for m in moments:
-                      ts = f"2026-12-{m}:00+01:00"
-                      code, obs, _ = series(flow, "&updatedAfter=" + urllib.parse.quote(ts))
-                      seen = bool(obs) and any(day == wanted for (_, day) in obs)
-                      print(f"   après le {m[:2]}/12 à {m[3:]} : " + ("OUI (ajouté plus tard)" if seen else "non (déjà là)"))
-          print("\nFin du diagnostic.")
+                  with ThreadPoolExecutor(max_workers=6) as pool:   # questions en parallèle
+                      answers = list(pool.map(ask, [(flow, wanted, m) for m in moments]))
+                  for m, a in zip(moments, answers):
+                      print(f"   après le {m[:2]}/12 à {m[3:]} : {a}")
+          print(f"\nFin du diagnostic ({time.monotonic() - START:.0f} s).")
           PY
-          python3 test.py
+          python3 -u test.py   # -u : chaque ligne s'affiche tout de suite
