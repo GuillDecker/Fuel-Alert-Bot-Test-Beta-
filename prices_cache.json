@@ -17,7 +17,7 @@
     "dernier": "sp95:1.583:2026-12-22",
     "ratees": 0
   },
-  "derniere_verification": "2026-12-30T23:00:48+01:00",
+  "derniere_verification": "2026-12-30T23:05:39+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -205,7 +205,7 @@
       "sp98": "1.702"
     },
     "statec_lu": {
-      "diesel": "1.745",
+      "diesel": "1.682",
       "sp95": "1.583",
       "sp98": "1.702"
     }
@@ -256,7 +256,8 @@
       "guichet_lu": null,
       "lessentiel_lu": "2026-12-30T18:00+01:00",
       "petrol_lu": null,
-      "prix": "1.682"
+      "prix": "1.682",
+      "statec_lu": "2026-12-30T23:05+01:00"
     }
   ],
   "version": 2
