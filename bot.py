@@ -11,6 +11,8 @@ Sources :
   - guichet.public.lu    : page officielle du ministère (diesel, SP95, SP98, mazout), à jour à minuit
                            → confirme l'annonce, ou la corrige (notification « Correction »)
   - petrol.lu            : secours si guichet.public.lu ne répond pas
+  - STATEC               : prix officiels en données brutes (diesel, SP95, SP98) — pour l'instant
+                           en MESURE SEULEMENT : heure de publication relevée, aucune notification
   Belgique
   - SPF Économie         : diesel, SP95, SP98, mazout
   France (affichage seulement : ne déclenche jamais de notification)
@@ -136,6 +138,18 @@ SOURCES = {
         # Seuil normal (12 passages ≈ 1 h) : alerte rapide, même si rien ne casse sans lui.
         "relay": "Le site de l'État prend le relais : les prix du Luxembourg arrivent à minuit au lieu de 18h.",
     },
+    # MESURE SEULEMENT (décembre 2026) : le bot relève à quelle heure le STATEC publie, sans
+    # notification. Ordre prévu ensuite : L'essentiel, STATEC, guichet.public.lu, petrol.lu.
+    "statec_lu": {
+        "label": "STATEC (Luxembourg, mesure seulement)",
+        "url": "https://lustat.statec.lu/rest/data/",
+        "urls": [f"https://lustat.statec.lu/rest/data/LU1,DSD_PRIX_ESSENCE@{flow},1.0/all"
+                 for flow in ("DF_E5302", "DF_E5301")],   # diesel ; SP95 et SP98
+        "params": {"format": "jsondata"},
+        "country": "lu",
+        "fail_threshold": 288,   # ≈ 24 h : simple mesure, rien ne dépend encore de lui
+        "relay": "Rien ne change pour les notifications : le STATEC est encore en mesure seulement.",
+    },
     "spf_be": {
         "label": "SPF Économie (Belgique)",
         "url": "https://petrolprices.economie.fgov.be/petrolprices/?locale=fr",
@@ -163,6 +177,7 @@ SOURCES = {
 }
 
 MAIN_SOURCES = ("guichet_lu", "petrol_lu", "lessentiel_lu", "spf_be")   # déclenchent les notifs
+MEASURE_SOURCES = ("statec_lu",)                                          # lues et mesurées, sans notif
 FR_SOURCES = ("fr_stations", "fr_fioul")                                  # affichage seulement
 
 
@@ -617,6 +632,41 @@ def parse_lessentiel_lu(html, today=None, known=None):
             {f: d for f in prices})
 
 
+STATEC_FUELS = {"DIE": "diesel", "SP95": "sp95", "SP98": "sp98"}
+
+
+def parse_statec_lu(raws):
+    """Interface officielle du STATEC (SDMX, format « jsondata ») : une série par carburant, une
+    observation par date de changement de prix. On garde la plus récente de chaque carburant ;
+    sa date est le jour où le prix s'applique."""
+    prices, dates = {}, {}
+    for raw in raws:
+        try:
+            data = json.loads(raw)["data"]
+            st = data["structures"][0]
+            periods = [v["id"] for v in st["dimensions"]["observation"][0]["values"]]
+            dims = st["dimensions"]["series"]
+            pos = next(i for i, d in enumerate(dims) if d["id"] == "MOTOR_ENERGY")
+            labels = [v["id"] for v in dims[pos]["values"]]
+            series = data["dataSets"][0]["series"]
+        except (ValueError, KeyError, IndexError, TypeError, StopIteration):
+            raise SourceError("Réponse du STATEC de forme inattendue")
+        for key, serie in series.items():
+            fuel = STATEC_FUELS.get(labels[int(key.split(":")[pos])])
+            if fuel is None:
+                continue
+            obs = [(periods[int(i)], v[0]) for i, v in (serie.get("observations") or {}).items()
+                   if v and isinstance(v[0], (int, float)) and _RE_DAY.match(periods[int(i)])]
+            if not obs:
+                continue
+            day, value = max(obs)
+            prices[fuel] = check_range("statec_lu", fuel, Decimal(str(value)).quantize(Decimal("0.001")))
+            dates[fuel] = date.fromisoformat(day)
+    if set(prices) != set(STATEC_FUELS.values()):
+        raise SourceError(f"STATEC : carburants manquants ({', '.join(sorted(set(STATEC_FUELS.values()) - set(prices)))})")
+    return prices, dates
+
+
 def parse_spf_be(html):
     """Tarif officiel : « Produits pétroliers : tarif valable à partir du JJ.MM.AAAA »."""
     soup = BeautifulSoup(html, "html.parser")
@@ -780,7 +830,7 @@ def bulletin_cell_date(cell):
     return None
 
 
-PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu,
+PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu, "statec_lu": parse_statec_lu,
            "lessentiel_lu": parse_lessentiel_lu, "spf_be": parse_spf_be,
            "fr_stations": parse_fr_stations, "fr_fioul": parse_fr_fioul}
 
@@ -788,10 +838,14 @@ PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu,
 def fetch_source(name, known_lu=None):
     source = SOURCES[name]
     try:
-        raw = fetch(source["url"], timeout=source.get("timeout", REQUEST_TIMEOUT),
+        raw = fetch((source.get("urls") or [source["url"]])[0], timeout=source.get("timeout", REQUEST_TIMEOUT),
                     params=source.get("params"))
         if name == "lessentiel_lu":
             prices, dates = PARSERS[name](raw, known=known_lu)
+        elif source.get("urls"):
+            raws = [raw] + [fetch(u, timeout=source.get("timeout", REQUEST_TIMEOUT), params=source.get("params"))
+                            for u in source["urls"][1:]]
+            prices, dates = PARSERS[name](raws)
         else:
             prices, dates = PARSERS[name](raw)
         return prices, {f: plausible_date(d) for f, d in dates.items()}
@@ -994,6 +1048,10 @@ def update_source_health(cache, alerts, name, result, now):
     source = SOURCES[name]
 
     if isinstance(result, SourceError):
+        if name in MEASURE_SOURCES and result.immediate:
+            # Source en mesure seulement : jamais d'alerte immédiate, même pour un prix aberrant
+            # (rien ne dépend d'elle) ; alerte seulement après fail_threshold échecs (≈ 24 h).
+            result = SourceError(str(result))
         health["fails"] += 1
         health["since"] = health["since"] or now.isoformat(timespec="seconds")
         health["last_error"] = str(result)
@@ -1227,7 +1285,8 @@ def check_revived_chain(now):
 # La machine « lecture » télécharge et lit les sites, puis transmet uniquement des chiffres et des
 # dates. La machine « bot » (qui détient les secrets) ne touche jamais au contenu des sites : elle
 # revérifie chaque valeur reçue avant de s'en servir.
-SOURCE_FUELS = {"guichet_lu": FUELS, "petrol_lu": FUELS, "lessentiel_lu": CARBURANTS, "spf_be": FUELS,
+SOURCE_FUELS = {"guichet_lu": FUELS, "petrol_lu": FUELS, "lessentiel_lu": CARBURANTS, "statec_lu": CARBURANTS,
+                "spf_be": FUELS,
                 "fr_stations": ("diesel", "diesel_a", "sp95", "sp95_a", "sp98", "sp98_a"),
                 "fr_fioul": ("mazout",)}
 LECTURE_FAIL_THRESHOLD = 6   # 6 passages d'affilée sans lecture (≈ 30 min) → alerte
@@ -1305,7 +1364,7 @@ def lecture_main():
     """Machine « lecture » : lit les sites et transmet les résultats. Aucun secret ici."""
     log("Lecture des sites (machine sans secret)…")
     cache = load_cache()
-    results = fetch_all(MAIN_SOURCES + ("fr_fioul",), cache)
+    results = fetch_all(MAIN_SOURCES + ("fr_fioul",) + MEASURE_SOURCES, cache)
     if needs_france(cache, results):
         log("  Un prix a bougé : lecture de la France aussi.")
         results.update(fetch_all(("fr_stations",)))
@@ -1532,12 +1591,13 @@ def update_lu_health(cache, alerts, ok, now):
                     "La Belgique et la France continuent normalement.")
 
 
-PUB_SOURCES = {"lessentiel_lu": "L'essentiel", "guichet_lu": "guichet.public.lu", "petrol_lu": "petrol.lu"}
+PUB_SOURCES = {"lessentiel_lu": "L'essentiel", "statec_lu": "STATEC", "guichet_lu": "guichet.public.lu",
+               "petrol_lu": "petrol.lu"}
 
 
 def track_lu_publications(cache, now, results):
-    """Mesure : heure à laquelle chaque nouveau prix apparaît sur L'essentiel, guichet.public.lu et
-    petrol.lu (précision : un passage, soit 5 min). Résultats gardés dans le cache (« publications_lu »)."""
+    """Mesure : heure à laquelle chaque nouveau prix apparaît sur L'essentiel, le STATEC,
+    guichet.public.lu et petrol.lu (précision : un passage, soit 5 min). Résultats gardés dans le cache (« publications_lu »)."""
     watch = cache.setdefault("pub_watch", {})
     entries = cache.setdefault("publications_lu", [])
     for name in PUB_SOURCES:
@@ -1596,11 +1656,11 @@ def main():
         if read is None:
             return finish(cache, alerts, now)
         results = {n: read.get(n, SourceError("Source non transmise par la lecture"))
-                   for n in MAIN_SOURCES + ("fr_fioul",)}
+                   for n in MAIN_SOURCES + ("fr_fioul",) + MEASURE_SOURCES}
     else:
         # Lancement manuel ou test : lecture directe.
         read = None
-        results = fetch_all(MAIN_SOURCES + ("fr_fioul",), cache)
+        results = fetch_all(MAIN_SOURCES + ("fr_fioul",) + MEASURE_SOURCES, cache)
     fioul_result = results.pop("fr_fioul")
 
     # Sources abandonnées (ex. carbu.com) : leurs incidents sont retirés SANS message « Résolu »
@@ -1618,6 +1678,8 @@ def main():
 
     # Luxembourg : mesure des heures de publication, puis choix des prix (ministère ou petrol.lu).
     track_lu_publications(cache, now, results)
+    for name in MEASURE_SOURCES:
+        results.pop(name, None)   # mesure seulement : jamais de notification
     known_lu = {f: {"date": date.fromisoformat(e["date"]) if e.get("date") else None}
                 for f, e in cache["prices"]["lu"].items()}
     lu_name, lu_result = choose_lu(results.pop("guichet_lu"), results.pop("petrol_lu"), known_lu)
