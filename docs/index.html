@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#e9eef6" id="theme-color">
 <!-- Sécurité : la page ne peut charger que ses propres fichiers et les prix du dépôt GitHub.
      Aucun script extérieur, aucun envoi de données, aucun formulaire. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-4PQML+IKgEy5IVqHYaKjFSnTAHNcKBf3kPd1i/2Yj4I='; style-src 'sha256-WzVVPr5lmMVJsBrMcKkywkkOzzlXuS43uFWtejjnpKo='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-O5fGCLbOC1ZkegxZ2tVOOrbvpFiPiwQyFM2tBCZnpqM=' 'sha256-xdN5e60bxMXzYrWeIs1Af15bPV2HOInTcSuU4YYKfSs='; style-src 'sha256-WzVVPr5lmMVJsBrMcKkywkkOzzlXuS43uFWtejjnpKo='; connect-src 'self' https://raw.githubusercontent.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <script>
   // Anti-« page piégée » : si un autre site essaie d'afficher cette page dans un cadre
@@ -1019,6 +1019,7 @@
   // du fichier n'est affiché tel quel.
   var ETAT_SOURCES = [
     { label: "L'essentiel", flag: "🇱🇺", names: ["lessentiel_lu"], role: "annonce des prix la veille vers 18h" },
+    { label: "STATEC", flag: "🇱🇺", names: ["statec_lu"], role: "en mesure seulement (aucune notification)" },
     { label: "Ministère", flag: "🇱🇺", names: ["guichet_lu"], lu: true, role: "source officielle du Luxembourg" },
     { label: "petrol.lu", flag: "🇱🇺", names: ["petrol_lu"], lu: true, role: "secours du Luxembourg" },
     { label: "Belgique", flag: "🇧🇪", names: ["spf_be"], role: "SPF Économie" },
@@ -1044,7 +1045,12 @@
     src.names.forEach(function (n) {
       var hl = data.health[n] || {}, fails = Number.isInteger(hl.fails) && hl.fails >= 0 ? hl.fails : 0;
       var since = typeof hl.since === "string" && RE_ISO.test(hl.since) ? hl.since : null;
-      if (data.incidents["source:" + n] || (src.lu && data.incidents["source:lu"])) {
+      var inc = data.incidents["source:" + n];
+      if (n === "lessentiel_lu" && inc && /incohérente|illisible/.test(String(inc.title || ""))) {
+        // Annonce refusée par les contrôles : rien n'est cassé, le prix officiel arrive à minuit.
+        worst = { cls: "warn", text: (/incohérente/.test(String(inc.title)) ? "annonce refusée (prix incohérent)"
+                                     : "article illisible (format changé ?)") + " — prix à minuit par le ministère" };
+      } else if (inc || (src.lu && data.incidents["source:lu"])) {
         worst = { cls: "bad", text: "en panne" + (since ? " depuis " + hhmm(since) + " (" + ageText(Math.round((Date.now() - Date.parse(since)) / 60000)) + ")" : "") };
       } else if (worst.cls === "ok" && fails > 0) {
         worst = { cls: "warn", text: "ne répond pas depuis " + (since ? hhmm(since) : "peu") + " (" + fails + " essai" + (fails > 1 ? "s" : "") + " sans réponse)"
