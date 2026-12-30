@@ -146,6 +146,10 @@ SOURCES = {
         "urls": [f"https://lustat.statec.lu/rest/data/LU1,DSD_PRIX_ESSENCE@{flow},1.0/all"
                  for flow in ("DF_E5302", "DF_E5301")],   # diesel ; SP95 et SP98
         "params": {"format": "jsondata"},
+        # Délais courts et un seul essai : une source en mesure ne doit jamais ralentir le passage
+        # des 5 min (au pire 2 × 15 s, pendant que les autres sites sont lus en parallèle).
+        "timeout": (5, 10),
+        "attempts": 1,
         "country": "lu",
         "fail_threshold": 288,   # ≈ 24 h : simple mesure, rien ne dépend encore de lui
         "relay": "Rien ne change pour les notifications : le STATEC est encore en mesure seulement.",
@@ -344,9 +348,9 @@ def http_get(url, timeout, params):
     raise SourceError("Trop de redirections")
 
 
-def fetch(url, timeout=REQUEST_TIMEOUT, params=None):
+def fetch(url, timeout=REQUEST_TIMEOUT, params=None, attempts=REQUEST_ATTEMPTS):
     last_error = None
-    for attempt in range(1, REQUEST_ATTEMPTS + 1):
+    for attempt in range(1, attempts + 1):
         try:
             r = http_get(url, timeout, params)
             if r.status_code == 400 and params:
@@ -359,8 +363,8 @@ def fetch(url, timeout=REQUEST_TIMEOUT, params=None):
             return read_limited(r)
         except requests.RequestException as e:
             last_error = e
-            log(f"  ⏳ Tentative {attempt}/{REQUEST_ATTEMPTS} échouée sur {url} : {e}")
-            if attempt < REQUEST_ATTEMPTS:
+            log(f"  ⏳ Tentative {attempt}/{attempts} échouée sur {url} : {e}")
+            if attempt < attempts:
                 time.sleep(RETRY_DELAY)
     raise SourceError(f"Site injoignable : {last_error}")
 
@@ -838,13 +842,13 @@ PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu, "statec
 def fetch_source(name, known_lu=None):
     source = SOURCES[name]
     try:
-        raw = fetch((source.get("urls") or [source["url"]])[0], timeout=source.get("timeout", REQUEST_TIMEOUT),
-                    params=source.get("params"))
+        opts = {"timeout": source.get("timeout", REQUEST_TIMEOUT), "params": source.get("params"),
+                "attempts": source.get("attempts", REQUEST_ATTEMPTS)}
+        raw = fetch((source.get("urls") or [source["url"]])[0], **opts)
         if name == "lessentiel_lu":
             prices, dates = PARSERS[name](raw, known=known_lu)
         elif source.get("urls"):
-            raws = [raw] + [fetch(u, timeout=source.get("timeout", REQUEST_TIMEOUT), params=source.get("params"))
-                            for u in source["urls"][1:]]
+            raws = [raw] + [fetch(u, **opts) for u in source["urls"][1:]]
             prices, dates = PARSERS[name](raws)
         else:
             prices, dates = PARSERS[name](raw)
