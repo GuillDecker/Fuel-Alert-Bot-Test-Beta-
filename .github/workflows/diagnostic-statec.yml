@@ -1,0 +1,98 @@
+name: Diagnostic STATEC
+
+# Test manuel : depuis une machine GitHub (comme le bot), vérifie que l'interface du STATEC répond,
+# cherche si elle donne le mazout, et retrouve À QUELLE HEURE les prix du 19/12 et du 22/12 y ont été
+# ajoutés (l'interface sait répondre « seulement ce qui a été mis à jour après telle heure »).
+# Aucun secret, aucun droit sur le dépôt, rien n'est envoyé.
+# Onglet Actions → « Diagnostic STATEC » → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Tester le STATEC depuis GitHub
+        run: |
+          cat > test.py <<'PY'
+          import json, urllib.parse, urllib.request, urllib.error
+
+          BASE = "https://lustat.statec.lu/rest"
+          UA = {"User-Agent": "Fuel-Alert-Bot (diagnostic)", "Accept": "application/json"}
+          FLOWS = {"diesel": "DSD_PRIX_ESSENCE@DF_E5302", "SP95 / SP98": "DSD_PRIX_ESSENCE@DF_E5301"}
+
+          def get(url):
+              req = urllib.request.Request(url, headers=UA)
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as r:
+                      return r.status, r.read(8_000_000).decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read(2000).decode("utf-8", "replace")
+              except Exception as e:
+                  return None, f"{type(e).__name__}: {e}"
+
+          def series(flow, extra=""):
+              """{(carburant, date) : prix} pour les observations renvoyées."""
+              code, body = get(f"{BASE}/data/LU1,{flow},1.0/all?startPeriod=2026-12-10&format=jsondata{extra}")
+              if code != 200:
+                  return code, None, body[:200]
+              data = json.loads(body)["data"]
+              if not data.get("dataSets") or not data["dataSets"][0].get("series"):
+                  return code, {}, ""
+              st = data["structures"][0]
+              periods = [v["id"] for v in st["dimensions"]["observation"][0]["values"]]
+              dims = st["dimensions"]["series"]
+              pos = next((i for i, d in enumerate(dims) if d["id"] == "MOTOR_ENERGY"), None)
+              out = {}
+              for key, s in data["dataSets"][0]["series"].items():
+                  name = dims[pos]["values"][int(key.split(":")[pos])]["id"] if pos is not None else key
+                  for i, v in s.get("observations", {}).items():
+                      out[(name, periods[int(i)])] = v[0]
+              return code, out, ""
+
+          print("===== 1. Accès depuis GitHub =====")
+          for label, flow in FLOWS.items():
+              code, obs, err = series(flow)
+              print(f"{label} : code {code}" + (f" | erreur : {err}" if obs is None else ""))
+              if obs:
+                  for (name, day), v in sorted(obs.items(), key=lambda x: x[0][1])[-6:]:
+                      print(f"   {name} {day} : {v}")
+
+          print("\n===== 2. Le mazout est-il disponible ? =====")
+          code, body = get(f"{BASE}/dataflow/LU1/all/latest?detail=allstubs")
+          print(f"liste des jeux de données : code {code}")
+          if code == 200:
+              try:
+                  flows = json.loads(body)["data"]["dataflows"]
+              except Exception:
+                  flows = []
+              for f in flows:
+                  name = f.get("name") or (f.get("names") or {}).get("fr") or (f.get("names") or {}).get("en") or ""
+                  if "PRIX_ESSENCE" in f.get("id", "") or any(w in name.lower() for w in
+                          ("carbur", "essence", "gasoil", "mazout", "chauffage", "fuel", "petrol", "heating")):
+                      print(f"   {f.get('id')} : {name}")
+
+          print("\n===== 3. À quelle heure les nouveaux prix ont-ils été ajoutés ? =====")
+          code, obs, _ = series(FLOWS["diesel"], "&updatedAfter=" + urllib.parse.quote("2030-01-01T00:00:00+01:00"))
+          supported = code in (200, 404) and not obs
+          print(f"contrôle (« mis à jour après 2030 » doit être vide) : code {code}, "
+                f"{'vide → la fonction marche' if supported else 'pas vide → la fonction est ignorée'}")
+          if supported:
+              moments = ["18T12:00", "18T16:00", "18T17:00", "18T17:30", "18T18:00", "18T19:00", "18T21:00",
+                         "18T23:00", "19T00:00", "19T00:30", "19T06:00", "19T09:00", "19T12:00",
+                         "21T12:00", "21T16:00", "21T17:00", "21T17:30", "21T18:00", "21T19:00", "21T21:00",
+                         "21T23:00", "22T00:00", "22T00:30", "22T06:00", "22T09:00", "22T12:00", "23T12:00"]
+              for label, flow, wanted in (("Diesel 1,745 du 19/12", FLOWS["diesel"], "2026-12-19"),
+                                          ("SP95 / SP98 du 22/12", FLOWS["SP95 / SP98"], "2026-12-22")):
+                  print(f"\n{label} : renvoyé si « mis à jour après … » ?")
+                  for m in moments:
+                      ts = f"2026-12-{m}:00+01:00"
+                      code, obs, _ = series(flow, "&updatedAfter=" + urllib.parse.quote(ts))
+                      seen = bool(obs) and any(day == wanted for (_, day) in obs)
+                      print(f"   après le {m[:2]}/12 à {m[3:]} : " + ("OUI (ajouté plus tard)" if seen else "non (déjà là)"))
+          print("\nFin du diagnostic.")
+          PY
+          python3 test.py
