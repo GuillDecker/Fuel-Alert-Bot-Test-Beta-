@@ -17,7 +17,7 @@
     "dernier": "sp95:1.583:2026-12-22",
     "ratees": 0
   },
-  "derniere_verification": "2026-12-30T21:55:38+01:00",
+  "derniere_verification": "2026-12-30T22:00:42+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -64,6 +64,11 @@
       "since": null
     },
     "spf_be": {
+      "fails": 0,
+      "last_error": null,
+      "since": null
+    },
+    "statec_lu": {
       "fails": 0,
       "last_error": null,
       "since": null
@@ -196,6 +201,11 @@
     "petrol_lu": {
       "diesel": "1.745",
       "mazout": "1.234",
+      "sp95": "1.583",
+      "sp98": "1.702"
+    },
+    "statec_lu": {
+      "diesel": "1.745",
       "sp95": "1.583",
       "sp98": "1.702"
     }
