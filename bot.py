@@ -482,6 +482,43 @@ JOURS_ABR = ("lu", "ma", "me", "je", "ve", "sa", "di")
 LENDEMAIN_RE = r"\bminuit\b|\bdemain\b"
 
 
+VARIATION_RE = r"\s*(?:euros?)?\s*\(\s*(stable|([+\-−–])\s*(\d+(?:[,.]\d+)?)\s*centimes?)\s*\)"
+ACTUALISE_RE = re.compile(r"Actualisé\s+(?:le\s+)?(\d{1,2})\.?\s+([a-zéû]+)\.?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})", re.I)
+
+
+def annonce_variations(chunk):
+    """Variation écrite à côté de chaque prix : « (+ 2,5 centimes) » → +0,025 ; « (stable) » → 0."""
+    out = {}
+    for fuel, label in ANNONCE_FUELS.items():
+        m = re.search(label + r"\s*:\s*\d[,.]\d{2,3}(?!\d)" + VARIATION_RE, chunk, re.I)
+        if not m:
+            continue
+        if m.group(1).lower() == "stable":
+            out[fuel] = Decimal("0")
+        else:
+            cents = Decimal(m.group(3).replace(",", "."))
+            out[fuel] = (-cents if m.group(2) in "-−–" else cents) / 100
+    return out
+
+
+def check_annonce(prices, variations, d, known):
+    """Contrôle de cohérence : prix actuel + variation écrite par le journal = prix annoncé.
+    Faute de frappe ou faux prix → l'annonce est refusée (le prix officiel arrive à minuit)."""
+    for fuel, value in prices.items():
+        if fuel not in variations or fuel not in known:
+            continue
+        ref, ref_date = known[fuel]
+        if ref_date and ref_date >= d:
+            continue  # annonce déjà appliquée (ou confirmée par l'État) : rien à recalculer
+        expected = ref + variations[fuel]
+        if abs(expected - value) > Decimal("0.0005"):
+            sign = "stable" if variations[fuel] == 0 else f"{variations[fuel] * 100:+.1f} centimes".replace(".", ",")
+            raise SourceError(f"Annonce incohérente de L'essentiel : {FUEL_LABELS[fuel]} {fmt_price(value)} annoncé "
+                              f"« {sign} », alors que le prix actuel est {fmt_price(ref)} "
+                              f"({fmt_price(expected)} attendu). Pas de notif à 18h : le prix officiel "
+                              "arrivera à minuit.", immediate=True)
+
+
 def annonce_prices(chunk):
     """Prix d'une section (« Essence 95: 1,583 », « Diesel: 1,745 euro »). Un carburant absent
     n'est simplement pas annoncé ; cité deux fois ou avec un prix illisible → section douteuse (None)."""
@@ -497,7 +534,7 @@ def annonce_prices(chunk):
     return prices or None
 
 
-def parse_lessentiel_lu(html, today=None):
+def parse_lessentiel_lu(html, today=None, known=None):
     """Article de L'essentiel complété à chaque changement de prix. Chaque mise à jour est une
     section qui commence par sa date et son heure de publication (« 21.12.2026 lu 17:59 »), suivie
     d'un texte et de la liste des prix (« Essence 95: 1,583 (+ 2,5 centimes) »).
@@ -507,8 +544,12 @@ def parse_lessentiel_lu(html, today=None):
     Le texte de présentation change d'une fois à l'autre (le 21/12, pas de phrase « Voici les prix… ») :
     seuls la date de la section et la liste des prix sont indispensables.
     On garde la section qui s'applique le plus tard ; un carburant absent n'est pas annoncé.
-    Si la mise à jour la plus récente (moins d'un jour) est illisible, la source est en échec :
-    une alerte part au lieu de garder en silence l'ancienne section."""
+    Contrôle de cohérence : prix actuel + variation écrite (« + 2,5 centimes », « stable ») = prix
+    annoncé, sinon l'annonce est refusée.
+    Trois filets contre une panne silencieuse (alerte immédiate, le prix officiel arrive à minuit) :
+      1. plus aucune mise à jour datée reconnue (structure de la page changée) ;
+      2. la mise à jour la plus récente (moins d'un jour) est illisible ;
+      3. « Actualisé le … » plus récent que la dernière mise à jour reconnue."""
     today = today or now_local().date()
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript"]):
@@ -546,24 +587,32 @@ def parse_lessentiel_lu(html, today=None):
         if newest[0] == stamp:
             newest = (stamp, True)
         if best is None or d > best[0]:
-            best = (d, prices)
-    if newest and not newest[1] and newest[0].date() >= today - timedelta(days=1):
-        # Nouvelle mise à jour de l'article que le bot n'arrive pas à lire (format changé ?) :
-        # échec de la source → alerte au bout d'1 h, au lieu de garder en silence l'ancienne section.
-        raise SourceError(f"Nouvelle mise à jour de L'essentiel ({newest[0]:%d/%m à %H:%M}) illisible : "
-                          "le format de l'article a peut-être changé")
+            best = (d, prices, annonce_variations(prices_part[:600]))
     if not heads:
-        # Secours si les dates de section disparaissaient : phrases « Voici les prix affichés… ».
-        sections = list(ANNONCE_RE.finditer(text))
-        for i, m in enumerate(sections):
-            d = annonce_date(m.group(1), m.group(2), m.group(3), m.group(4), today)
-            end = sections[i + 1].start() if i + 1 < len(sections) else len(text)
-            prices = annonce_prices(text[m.end():min(end, m.end() + 600)])
-            if d and prices and (best is None or d > best[0]):
-                best = (d, prices)
+        # Filet 1 : plus aucune mise à jour datée → la page a changé de structure.
+        raise SourceError("Structure de l'article de L'essentiel changée : plus aucune mise à jour datée "
+                          "(« 21.12.2026 lu 17:59 ») n'est reconnue", immediate=True)
+    if newest and not newest[1] and newest[0].date() >= today - timedelta(days=1):
+        # Filet 2 : nouvelle mise à jour illisible (texte ou liste de prix d'une autre forme).
+        raise SourceError(f"Nouvelle mise à jour de L'essentiel ({newest[0]:%d/%m à %H:%M}) illisible : "
+                          "le format de l'article a peut-être changé", immediate=True)
+    act = ACTUALISE_RE.search(text)
+    if act and MOIS_FR.get(act.group(2).lower()):
+        try:
+            updated = date(int(act.group(3)), MOIS_FR[act.group(2).lower()], int(act.group(1)))
+        except ValueError:
+            updated = None
+        # Filet 3 : « Actualisé le 21/12 » alors que la dernière mise à jour reconnue date d'un
+        # autre jour → une mise à jour a été ajoutée sous une forme que le bot ne reconnaît pas.
+        if updated and newest and updated > newest[0].date() and updated >= today - timedelta(days=1):
+            raise SourceError(f"L'essentiel indique une mise à jour le {updated:%d/%m}, mais le bot n'y trouve "
+                              f"aucune mise à jour datée après le {newest[0]:%d/%m}", immediate=True)
+    else:
+        log("  ⚠️ L'essentiel : mention « Actualisé … » introuvable (contrôle n°3 sauté).")
     if best is None:
         raise SourceError("Aucune section datée avec des prix lisibles sur L'essentiel")
-    d, prices = best
+    d, prices, variations = best
+    check_annonce(prices, variations, d, known or {})
     return ({f: check_range("lessentiel_lu", f, v) for f, v in prices.items()},
             {f: d for f in prices})
 
@@ -736,12 +785,15 @@ PARSERS = {"guichet_lu": parse_guichet_lu, "petrol_lu": parse_petrol_lu,
            "fr_stations": parse_fr_stations, "fr_fioul": parse_fr_fioul}
 
 
-def fetch_source(name):
+def fetch_source(name, known_lu=None):
     source = SOURCES[name]
     try:
         raw = fetch(source["url"], timeout=source.get("timeout", REQUEST_TIMEOUT),
                     params=source.get("params"))
-        prices, dates = PARSERS[name](raw)
+        if name == "lessentiel_lu":
+            prices, dates = PARSERS[name](raw, known=known_lu)
+        else:
+            prices, dates = PARSERS[name](raw)
         return prices, {f: plausible_date(d) for f, d in dates.items()}
     except SourceError as e:
         return e
@@ -749,9 +801,21 @@ def fetch_source(name):
         return SourceError(f"Erreur inattendue : {e!r}")
 
 
-def fetch_all(names):
+def known_lu_prices(cache):
+    """Prix connus du Luxembourg {carburant: (prix, date)}, pour vérifier les annonces de L'essentiel."""
+    known = {}
+    for fuel, e in (cache or {}).get("prices", {}).get("lu", {}).items():
+        try:
+            known[fuel] = (Decimal(e["value"]), date.fromisoformat(e["date"]) if e.get("date") else None)
+        except (KeyError, ValueError, ArithmeticError):
+            continue
+    return known
+
+
+def fetch_all(names, cache=None):
+    known_lu = known_lu_prices(cache)
     with ThreadPoolExecutor(max_workers=len(names)) as pool:
-        futures = {name: pool.submit(fetch_source, name) for name in names}
+        futures = {name: pool.submit(fetch_source, name, known_lu) for name in names}
         return {name: f.result() for name, f in futures.items()}
 
 
@@ -859,7 +923,7 @@ def send_alert_once(title, body):
 
 def send_info(title, body):
     """Simple information sur le canal d'alertes (pas d'incident suivi, pas de mail)."""
-    ok, _ = send_ntfy(NTFY_ALERT_URL, f"ℹ️ {title}", body, priority="default", tags="information_source")
+    ok, _ = send_ntfy(NTFY_ALERT_URL, title, body, priority="default", tags="information_source")  # ℹ️ ajouté par ntfy
     return ok
 
 
@@ -938,7 +1002,10 @@ def update_source_health(cache, alerts, name, result, now):
                                                      else FAIL_THRESHOLD)
         if result.immediate or health["fails"] >= threshold:
             since = datetime.fromisoformat(health["since"])
-            if result.immediate:
+            if result.immediate and name == "lessentiel_lu":
+                title = ("Annonce incohérente sur L'essentiel" if "incohérente" in str(result)
+                         else "L'essentiel illisible (format de l'article changé ?)")
+            elif result.immediate:
                 title = f"Prix aberrant sur {source['label']}"
             elif source.get("display_only"):
                 title = f"{source['label']} en échec ({health['fails']} tentatives d'affilée)"
@@ -1238,7 +1305,7 @@ def lecture_main():
     """Machine « lecture » : lit les sites et transmet les résultats. Aucun secret ici."""
     log("Lecture des sites (machine sans secret)…")
     cache = load_cache()
-    results = fetch_all(MAIN_SOURCES + ("fr_fioul",))
+    results = fetch_all(MAIN_SOURCES + ("fr_fioul",), cache)
     if needs_france(cache, results):
         log("  Un prix a bougé : lecture de la France aussi.")
         results.update(fetch_all(("fr_stations",)))
@@ -1533,7 +1600,7 @@ def main():
     else:
         # Lancement manuel ou test : lecture directe.
         read = None
-        results = fetch_all(MAIN_SOURCES + ("fr_fioul",))
+        results = fetch_all(MAIN_SOURCES + ("fr_fioul",), cache)
     fioul_result = results.pop("fr_fioul")
 
     # Sources abandonnées (ex. carbu.com) : leurs incidents sont retirés SANS message « Résolu »
