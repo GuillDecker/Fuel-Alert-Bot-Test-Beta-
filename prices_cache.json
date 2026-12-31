@@ -14,10 +14,10 @@
         "value": "1.702"
       }
     },
-    "dernier": "sp95:1.583:2026-12-22",
-    "ratees": 0
+    "dernier": "diesel:1.671:None",
+    "ratees": 1
   },
-  "derniere_verification": "2026-12-31T23:55:31+01:00",
+  "derniere_verification": "2027-01-01T00:00:48+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -74,58 +74,58 @@
       "since": null
     }
   },
-  "incidents": {},
+  "incidents": {
+    "date:guichet_lu": {
+      "body": "Les prix de guichet.public.lu (Luxembourg, ministère) sont lus correctement, mais pas leur date de validité (SP95, SP98, Diesel, Mazout). La notification affichera « ? » à la place de la date.\nAdresse : https://guichet.public.lu/fr/citoyens/outils/prix-prod-petrol.html",
+      "last_sent": "2027-01-01T00:00:48+01:00",
+      "mail_sent": true,
+      "ntfy_sent": true,
+      "opened": "2027-01-01T00:00:48+01:00",
+      "reminder": false,
+      "title": "Date de validité illisible sur guichet.public.lu (Luxembourg, ministère)"
+    }
+  },
   "last_notif": {
-    "be": {
-      "diesel": {
-        "date": "2027-01-01",
-        "new": "2.0270",
-        "old": "2.0930"
-      },
-      "mazout": {
-        "date": "2027-01-01",
-        "new": "1.1161",
-        "old": "1.1360"
-      },
-      "sp95": {
-        "date": "2027-01-01",
-        "new": "1.8040",
-        "old": "1.8080"
-      },
-      "sp98": {
-        "date": "2027-01-01",
-        "new": "1.8840",
-        "old": "1.8880"
-      }
-    },
+    "be": {},
     "fr": {
-      "diesel": {
-        "date": "2026-12-31",
-        "new": "1.899",
-        "old": "1.9"
-      },
       "diesel_a": {
-        "date": "2026-12-31",
-        "new": "2.0845",
-        "old": "2.099"
+        "date": "2027-01-01",
+        "new": "2.071",
+        "old": "2.0845"
       },
       "sp95_a": {
-        "date": "2026-12-31",
-        "new": "1.999",
-        "old": "1.995"
-      },
-      "sp98": {
-        "date": "2026-12-31",
-        "new": "1.988",
-        "old": "1.987"
+        "date": "2027-01-01",
+        "new": "1.995",
+        "old": "1.999"
       },
       "sp98_a": {
-        "date": "2026-12-31",
-        "new": "2.102",
-        "old": "2.097"
+        "date": "2027-01-01",
+        "new": "2.099",
+        "old": "2.102"
       }
     },
-    "lu": {}
+    "lu": {
+      "diesel": {
+        "date": null,
+        "new": "1.671",
+        "old": "1.682"
+      },
+      "mazout": {
+        "date": null,
+        "new": "1.168",
+        "old": "1.177"
+      },
+      "sp95": {
+        "date": null,
+        "new": "1.597",
+        "old": "1.583"
+      },
+      "sp98": {
+        "date": null,
+        "new": "1.718",
+        "old": "1.702"
+      }
+    }
   },
   "pending": {},
   "prices": {
@@ -149,59 +149,59 @@
     },
     "fr": {
       "diesel": {
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "value": "1.899"
       },
       "diesel_a": {
-        "date": "2026-12-31",
-        "value": "2.0845"
+        "date": "2027-01-01",
+        "value": "2.071"
       },
       "mazout": {
         "date": "2026-12-28",
         "value": "1.46124"
       },
       "sp95": {
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "value": "1.885"
       },
       "sp95_a": {
-        "date": "2026-12-31",
-        "value": "1.999"
+        "date": "2027-01-01",
+        "value": "1.995"
       },
       "sp98": {
-        "date": "2026-12-31",
+        "date": "2027-01-01",
         "value": "1.988"
       },
       "sp98_a": {
-        "date": "2026-12-31",
-        "value": "2.102"
+        "date": "2027-01-01",
+        "value": "2.099"
       }
     },
     "lu": {
       "diesel": {
-        "date": "2026-12-31",
-        "value": "1.682"
+        "date": null,
+        "value": "1.671"
       },
       "mazout": {
-        "date": "2026-12-31",
-        "value": "1.177"
+        "date": null,
+        "value": "1.168"
       },
       "sp95": {
-        "date": "2026-12-31",
-        "value": "1.583"
+        "date": null,
+        "value": "1.597"
       },
       "sp98": {
-        "date": "2026-12-31",
-        "value": "1.702"
+        "date": null,
+        "value": "1.718"
       }
     }
   },
   "pub_watch": {
     "guichet_lu": {
-      "diesel": "1.682",
-      "mazout": "1.177",
-      "sp95": "1.583",
-      "sp98": "1.702"
+      "diesel": "1.671",
+      "mazout": "1.168",
+      "sp95": "1.597",
+      "sp98": "1.718"
     },
     "lessentiel_lu": {
       "diesel": "1.682",
@@ -275,6 +275,38 @@
       "lessentiel_lu": null,
       "petrol_lu": "2026-12-31T00:05+01:00",
       "prix": "1.177",
+      "statec_lu": null
+    },
+    {
+      "carburant": "sp95",
+      "guichet_lu": "2027-01-01T00:00+01:00",
+      "lessentiel_lu": null,
+      "petrol_lu": null,
+      "prix": "1.597",
+      "statec_lu": null
+    },
+    {
+      "carburant": "sp98",
+      "guichet_lu": "2027-01-01T00:00+01:00",
+      "lessentiel_lu": null,
+      "petrol_lu": null,
+      "prix": "1.718",
+      "statec_lu": null
+    },
+    {
+      "carburant": "diesel",
+      "guichet_lu": "2027-01-01T00:00+01:00",
+      "lessentiel_lu": null,
+      "petrol_lu": null,
+      "prix": "1.671",
+      "statec_lu": null
+    },
+    {
+      "carburant": "mazout",
+      "guichet_lu": "2027-01-01T00:00+01:00",
+      "lessentiel_lu": null,
+      "petrol_lu": null,
+      "prix": "1.168",
       "statec_lu": null
     }
   ],
