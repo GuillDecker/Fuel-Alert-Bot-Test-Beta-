@@ -17,7 +17,7 @@
     "dernier": "sp95:1.583:2026-12-22",
     "ratees": 0
   },
-  "derniere_verification": "2026-12-31T23:00:44+01:00",
+  "derniere_verification": "2026-12-31T23:05:29+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -69,9 +69,9 @@
       "since": null
     },
     "statec_lu": {
-      "fails": 1,
-      "last_error": "Site injoignable : 500 Server Error: Internal Server Error for url: https://lustat.statec.lu/rest/data/LU1,DSD_PRIX_ESSENCE@DF_E5302,1.0/all?format=jsondata",
-      "since": "2026-12-31T23:00:44+01:00"
+      "fails": 0,
+      "last_error": null,
+      "since": null
     }
   },
   "incidents": {},
