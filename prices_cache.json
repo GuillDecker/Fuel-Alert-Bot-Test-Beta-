@@ -17,7 +17,7 @@
     "dernier": "diesel:1.671:None",
     "ratees": 1
   },
-  "derniere_verification": "2027-01-02T00:00:28+01:00",
+  "derniere_verification": "2027-01-02T00:05:44+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -44,7 +44,7 @@
       "since": null
     },
     "lessentiel_lu": {
-      "fails": 288,
+      "fails": 289,
       "last_error": "Annonce incohérente de L'essentiel : SP95 1.597€ annoncé « +1,4 centimes », alors que le prix actuel est 1.597€ (1.611€ attendu). Pas de notif à 18h : le prix officiel arrivera à minuit.",
       "since": "2027-01-01T00:05:40+01:00"
     },
@@ -77,20 +77,20 @@
   "incidents": {
     "date:guichet_lu": {
       "body": "Les prix de guichet.public.lu (Luxembourg, ministère) sont lus correctement, mais pas leur date de validité (SP95, SP98, Diesel, Mazout). La notification affichera « ? » à la place de la date.\nAdresse : https://guichet.public.lu/fr/citoyens/outils/prix-prod-petrol.html",
-      "last_sent": "2027-01-01T00:00:48+01:00",
+      "last_sent": "2027-01-02T00:05:44+01:00",
       "mail_sent": true,
       "ntfy_sent": true,
       "opened": "2027-01-01T00:00:48+01:00",
-      "reminder": false,
+      "reminder": true,
       "title": "Date de validité illisible sur guichet.public.lu (Luxembourg, ministère)"
     },
     "source:lessentiel_lu": {
       "body": "Source : L'essentiel (Luxembourg, annonce de la veille)\nAdresse : https://www.lessentiel.lu/fr/story/luxembourg-le-diesel-repart-a-la-hausse-dans-les-pompes-546755991442\nPremier échec : 01/01/2027 à 00:05\nÉchecs consécutifs : 1\nDernière erreur : Annonce incohérente de L'essentiel : SP95 1.583€ annoncé « stable », alors que le prix actuel est 1.597€ (1.597€ attendu). Pas de notif à 18h : le prix officiel arrivera à minuit.\n\nLe site de l'État prend le relais : les prix du Luxembourg arrivent à minuit au lieu de 18h.",
-      "last_sent": "2027-01-01T00:05:40+01:00",
+      "last_sent": "2027-01-02T00:05:44+01:00",
       "mail_sent": true,
       "ntfy_sent": true,
       "opened": "2027-01-01T00:05:40+01:00",
-      "reminder": false,
+      "reminder": true,
       "title": "Annonce incohérente sur L'essentiel"
     }
   },
