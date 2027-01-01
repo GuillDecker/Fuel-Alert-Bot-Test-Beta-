@@ -17,7 +17,7 @@
     "dernier": "diesel:1.671:None",
     "ratees": 1
   },
-  "derniere_verification": "2027-01-01T22:55:24+01:00",
+  "derniere_verification": "2027-01-01T23:00:55+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -44,7 +44,7 @@
       "since": null
     },
     "lessentiel_lu": {
-      "fails": 275,
+      "fails": 276,
       "last_error": "Annonce incohérente de L'essentiel : SP95 1.597€ annoncé « +1,4 centimes », alors que le prix actuel est 1.597€ (1.611€ attendu). Pas de notif à 18h : le prix officiel arrivera à minuit.",
       "since": "2027-01-01T00:05:40+01:00"
     },
@@ -69,9 +69,9 @@
       "since": null
     },
     "statec_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : 500 Server Error: Internal Server Error for url: https://lustat.statec.lu/rest/data/LU1,DSD_PRIX_ESSENCE@DF_E5302,1.0/all?format=jsondata",
+      "since": "2027-01-01T23:00:55+01:00"
     }
   },
   "incidents": {
