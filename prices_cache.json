@@ -17,7 +17,7 @@
     "dernier": "diesel:1.671:None",
     "ratees": 1
   },
-  "derniere_verification": "2027-01-02T05:40:47+01:00",
+  "derniere_verification": "2027-01-02T05:46:04+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -44,7 +44,7 @@
       "since": null
     },
     "lessentiel_lu": {
-      "fails": 356,
+      "fails": 357,
       "last_error": "Annonce incohérente de L'essentiel : SP95 1.597€ annoncé « +1,4 centimes », alors que le prix actuel est 1.597€ (1.611€ attendu). Pas de notif à 18h : le prix officiel arrivera à minuit.",
       "since": "2027-01-01T00:05:40+01:00"
     },
@@ -59,9 +59,9 @@
       "since": null
     },
     "petrol_lu": {
-      "fails": 0,
-      "last_error": null,
-      "since": null
+      "fails": 1,
+      "last_error": "Site injoignable : HTTPSConnectionPool(host='www.petrol.lu', port=443): Max retries exceeded with url: /prix-officiels/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='www.petrol.lu', port=443) at 0x7fcee0ab3a10>, 'Connection to www.petrol.lu timed out. (connect timeout=10)'))",
+      "since": "2027-01-02T05:46:04+01:00"
     },
     "spf_be": {
       "fails": 0,
