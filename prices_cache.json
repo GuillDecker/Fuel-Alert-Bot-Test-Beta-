@@ -17,7 +17,7 @@
     "dernier": "diesel:1.671:None",
     "ratees": 1
   },
-  "derniere_verification": "2027-01-02T12:00:26+01:00",
+  "derniere_verification": "2027-01-02T12:05:31+01:00",
   "fioul_watch": {
     "bulletin_date": "2026-12-28",
     "published": "2026-12-30"
@@ -44,7 +44,7 @@
       "since": null
     },
     "lessentiel_lu": {
-      "fails": 432,
+      "fails": 433,
       "last_error": "Annonce incohérente de L'essentiel : SP95 1.597€ annoncé « +1,4 centimes », alors que le prix actuel est 1.597€ (1.611€ attendu). Pas de notif à 18h : le prix officiel arrivera à minuit.",
       "since": "2027-01-01T00:05:40+01:00"
     },
